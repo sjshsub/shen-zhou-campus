@@ -236,12 +236,31 @@ function softShadow(g, x, y, w, h, a) { // 建筑落地柔影：两层错位半�
   g.fillStyle = `rgba(24,36,24,${a || .16})`;
   roundRect(g, x + 6, y + 8, w, h, 8); g.fill();
 }
+function dormWindowLit(b, r, c, teacher) {
+  if (!curSunsetPassed) return false;
+  // 每扇窗有自己的开关周期与相位：确定性伪随机保证各客户端基本一致，
+  // 又不会整栋楼同时亮灭；约每 20-45 分钟才可能切换一次。
+  let h = 2166136261;
+  const key = b.id + ':' + r + ':' + c;
+  for (let i = 0; i < key.length; i++) { h ^= key.charCodeAt(i); h = Math.imul(h, 16777619); }
+  h >>>= 0;
+  const cycle = 1200 + (h % 1501);                  // 20-45 分钟
+  const bucket = Math.floor((serverNow() / 1000 + (h % 997)) / cycle);
+  let x = (h ^ Math.imul(bucket + 1, 2654435761)) >>> 0;
+  x ^= x >>> 16; x = Math.imul(x, 2246822519); x ^= x >>> 13;
+  return (x >>> 0) % 100 < (teacher ? 62 : 72);     // 老师宿舍稍稀疏，学生宿舍更热闹
+}
 function drawWindow(g, x, y, w, h, lit, seed) { // 白框+玻璃渐变+反光斜纹+十字窗棂+窗台
+  if (lit) {                                        // 窗外一圈柔光（教室白光 / 宿舍暖光）
+    g.fillStyle = lit === 'white' ? 'rgba(205,228,255,.20)' : 'rgba(255,190,92,.22)';
+    g.fillRect(x - 5, y - 5, w + 10, h + 10);
+  }
   g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(x - 1, y + h, w + 2, 3);      // 窗台影
   g.fillStyle = '#f4f1e6'; g.fillRect(x - 2, y - 2, w + 4, h + 4);          // 白窗框
   if (lit) {
-    g.fillStyle = '#f9c86e'; g.fillRect(x, y, w, h);   // 暖灯（平色保性能，窗户数量多）
-    g.fillStyle = '#ffe9b0'; g.fillRect(x, y, w, h * .42);
+    const white = lit === 'white';
+    g.fillStyle = white ? '#eaf3ff' : '#f9c86e'; g.fillRect(x, y, w, h);   // 平色保性能，窗户数量多
+    g.fillStyle = white ? '#ffffff' : '#ffe9b0'; g.fillRect(x, y, w, h * .42);
     g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(x + 2, y + 2, w * .34, h - 4);
   } else {
     g.fillStyle = '#40688c'; g.fillRect(x, y, w, h);   // 玻璃蓝（平色+反光，保性能）
@@ -298,14 +317,39 @@ function drawBuilding(g, b) {
   // 窗户（白框玻璃窗）+ 部分窗下空调外机
   const cols = Math.max(2, Math.floor(b.w / 62));
   const winW = Math.min(26, b.w / cols - 22), winH = Math.min(17, rowH - 9);
+  const isTeacherDorm = b.id === 'teacher-north' || b.id === 'teacher-mid';
+  const isStudentDorm = b.id === 'dorm-a' || b.id === 'dorm-b';
+  const isClassroom = b.id === 'teach-sw' || b.id === 'teach-se';
+  const isLinked = b.id === 'teach-dorm-link';       // 西半教学楼 / 东半宿舍楼
+  const spillByCol = new Array(cols).fill(0);        // 宿舍灯光溢到楼前地面的强度
   for (let r = 0; r < b.floors; r++)
     for (let c = 0; c < cols; c++) {
       const wx = b.x + (c + .5) * b.w / cols - winW / 2;
       const wy = fy + 8 + r * rowH;
       const seed = r * 7 + c * 3 + Math.round(b.x);
-      drawWindow(g, wx, wy, winW, Math.max(9, winH), curDark > .3 && seed % 3 !== 0, seed);
+      let lit = false;
+      if (curSunsetPassed) {                         // 真实日落后才开灯（黎明前保持）
+        if (isClassroom || (isLinked && c < cols / 2)) lit = 'white';        // 教室全亮白光
+        else if (isTeacherDorm || isStudentDorm || isLinked)
+          lit = dormWindowLit(b, r, c, isTeacherDorm) ? 'warm' : false;     // 宿舍随机亮灭
+        else lit = curDark > .3 && seed % 3 !== 0 ? 'warm' : false;
+      }
+      if (lit === 'warm' && (isTeacherDorm || isStudentDorm || isLinked))
+        spillByCol[c] = Math.max(spillByCol[c], r === b.floors - 1 ? 1 : .55);
+      drawWindow(g, wx, wy, winW, Math.max(9, winH), lit, seed);
       if (b.floors > 1 && seed % 4 === 1 && winW > 16) drawAC(g, wx + winW - 4, wy + winH + 5);
     }
+  if (curSunsetPassed && (isTeacherDorm || isStudentDorm || isLinked)) {
+    // 按列合并成一摊摊暖光，落在楼南侧地面；底层亮时最明显。
+    spillByCol.forEach((strength, c) => {
+      if (!strength) return;
+      const cx = b.x + (c + .5) * b.w / cols, cy = b.y + b.h + 17;
+      g.fillStyle = `rgba(255,178,84,${.10 * strength})`;
+      g.beginPath(); g.ellipse(cx, cy, 42, 15, 0, 0, 7); g.fill();
+      g.fillStyle = `rgba(255,205,118,${.13 * strength})`;
+      g.beginPath(); g.ellipse(cx, cy - 2, 27, 9, 0, 0, 7); g.fill();
+    });
+  }
   // 门：门框 + 双开门扇 + 门楣雨棚 + 台阶（厕所走男女双门）
   if (b.id.indexOf('wc-') !== 0) {
     const dx = b.x + b.w / 2;
@@ -350,7 +394,7 @@ function drawMain(g, b) {
   for (let r = 0; r < 4; r++) for (let c = 0; c < 13; c++) {                    // 4层窗+空调
     const wx = b.x + 26 + c * (b.w - 52) / 12 - 13, wy = b.y + 52 + r * 46;
     const seed = r * 5 + c * 2;
-    drawWindow(g, wx, wy, 26, 30, curDark > .3 && seed % 3 !== 0, seed);
+    drawWindow(g, wx, wy, 26, 30, curSunsetPassed ? 'white' : false, seed); // 主楼教室夜里全亮白光
     if (seed % 4 === 2) drawAC(g, wx + 22, wy + 34);
   }
   // 红字标语（描边浮雕感）
@@ -3119,7 +3163,7 @@ const WX_TEXT = { clear: ['☀️', '晴'], partly: ['🌤️', '多云'], overc
   snow: ['🌨️', '雪'], thunder: ['⛈️', '雷阵雨'] };
 // WX-PURE-END
 let weather = null;          // 服务端广播的深州天气（null=还没拿到，按本地时间兜底）
-let curDark = 0, curPhase = 'day'; // 当前帧昼夜（建筑窗户亮灯/室内窗色用）
+let curDark = 0, curPhase = 'day', curSunsetPassed = false; // 当前帧昼夜；日落后至日出前开教室/宿舍灯
 const wxReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 function shanghaiMin() { // Asia/Shanghai 当日分钟数（用服务端校时后的 epoch +8h）
   const d = new Date(serverNow() + 8 * 3600 * 1000);
@@ -3164,8 +3208,11 @@ const wxClouds = Array.from({ length: 6 }, (_, i) => ({
   x: (i * .19 + .05) % 1.2, y: .04 + (i % 3) * .09, s: .8 + (i % 3) * .45, v: .004 + i * .0012 }));
 function drawWeatherOverlay(g, now, dt, indoor) {
   const w = weather || {};
-  const ph = wxPhase(shanghaiMin(), w.sunriseMin, w.sunsetMin);
+  const mins = shanghaiMin();
+  const ph = wxPhase(mins, w.sunriseMin, w.sunsetMin);
   curDark = ph.darkness; curPhase = ph.phase;
+  curSunsetPassed = mins >= (w.sunsetMin != null ? w.sunsetMin : 1022) ||
+                    mins < (w.sunriseMin != null ? w.sunriseMin : 450);
   const kind = wxKind(w.code != null ? w.code : 1);
   const wind = Math.min(28, w.wind || 0);            // km/h，影响雨雪飘移
   g.save(); g.setTransform(DPR, 0, 0, DPR, 0, 0);
@@ -3447,8 +3494,11 @@ function frame(now) {
   if (VH / zoom >= worldH) cam.y = (worldH - VH / zoom) / 2;
   lastCam = cam;
   // 昼夜阶段（深州真实日出日落）：先算好，建筑窗户亮灯/室内窗色要用
-  const wxNow = wxPhase(shanghaiMin(), weather && weather.sunriseMin, weather && weather.sunsetMin);
+  const wxMins = shanghaiMin();
+  const wxNow = wxPhase(wxMins, weather && weather.sunriseMin, weather && weather.sunsetMin);
   curDark = wxNow.darkness; curPhase = wxNow.phase;
+  curSunsetPassed = wxMins >= (weather && weather.sunsetMin != null ? weather.sunsetMin : 1022) ||
+                    wxMins < (weather && weather.sunriseMin != null ? weather.sunriseMin : 450);
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.fillStyle = layout ? '#2c2620' : (curDark > .4 ? '#24402e' : '#3d6b35');
   ctx.fillRect(0, 0, VW, VH);
