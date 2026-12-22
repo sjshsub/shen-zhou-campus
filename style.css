@@ -422,7 +422,7 @@ input{font-family:inherit}
   color:#fff;font-size:21px;font-weight:900;letter-spacing:6px;padding:14px 0 18px;
   border-radius:0 0 28px 28px;text-shadow:0 2px 0 rgba(0,0,0,.3)}
 
-/* 医务室王阿姨：走近按钮 + 对话面板 */
+/* 医务室阿姨：走近按钮 + 对话面板 */
 #btn-clinic-talk{position:fixed;left:50%;bottom:182px;transform:translateX(-50%);z-index:6;
   background:linear-gradient(180deg,#e88ca0,#d96b84);color:#fff;font-size:17px;font-weight:800;
   padding:12px 28px;border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.4);white-space:nowrap}

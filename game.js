@@ -933,7 +933,7 @@ function nearAuthorNpc() {
     Math.hypot(me.x - M.AUTHOR_NPC.x, me.y - M.AUTHOR_NPC.y) <= M.AUTHOR_NPC.radius;
 }
 function drawNPC(g, n, now) {
-  const wang = n.role === 'wang'; // 医务室王阿姨：40来岁、微胖、圆脸盘发、白大褂
+  const wang = n.role === 'wang'; // 医务室阿姨：40来岁、微胖、圆脸盘发、白大褂
   g.fillStyle = 'rgba(0,0,0,.25)';
   g.beginPath(); g.ellipse(n.x, n.y + 3, wang ? 19 : 15, 6, 0, 0, 7); g.fill();
   const coat = { teacher:'#3a4a6b', aunt:'#f4f4f4', doctor:'#ffffff',
@@ -2786,8 +2786,8 @@ $('btn-gaokao').onclick = () => { // 走近点开倒计时牌大图
   $('gaokao-panel').classList.remove('hidden');
 };
 $('gaokao-close').onclick = () => $('gaokao-panel').classList.add('hidden');
-/* ---------- 医务室王阿姨：选项式多轮对话（纯前端） ---------- */
-function clinicAunt() { // 当前室内布局里的王阿姨（不在医务室返回 null）
+/* ---------- 医务室阿姨：选项式多轮对话（纯前端） ---------- */
+function clinicAunt() { // 当前室内布局里的阿姨（不在医务室返回 null）
   if (!entered || me.scene === 'outdoor') return null;
   const L = myLayout();
   return L ? L.npcs.find(n => n.role === 'wang') || null : null;
