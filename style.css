@@ -540,9 +540,5 @@ input{font-family:inherit}
 #photo-flash{position:fixed;inset:0;z-index:45;background:#fff8ec;opacity:0;
   pointer-events:none;transition:opacity .24s ease}
 #photo-flash.on{opacity:.92;transition:opacity .03s ease}
-#photo-caption{margin:11px auto 0;max-width:100%;background:#fff7d6;border:1px solid #eadfae;
-  border-radius:10px;padding:9px 12px;font-size:13.5px;line-height:1.55;color:#6b5320;
-  text-align:left;word-break:break-all}
-#photo-copy{background:#274b73;color:#fff;padding:11px 16px;font-size:15px;font-weight:700}
 .photo-card{max-height:92vh;overflow-y:auto}
 #photo-img{max-height:62vh;width:auto;max-width:100%}

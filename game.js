@@ -4408,7 +4408,7 @@ function drawFestival(g) {
    篮球场），走近出现「📸 打卡拍照」，镜头自动构图后出片：老照片滤镜、
    胶片边框（齿孔）、怀旧文案、届别与日期、谢承1抖音署名，保存发抖音/
    朋友圈。进度按姓名+届别存本机 localStorage，集齐 8 处有提示。 */
-let photoDone = new Set(), photoProgressKey = '', lastPhotoSpotUiAt = 0, photoCaptionText = '';
+let photoDone = new Set(), photoProgressKey = '', lastPhotoSpotUiAt = 0;
 function ensurePhotoProgress() {
   const key = 'campus-photo-spots:' + (me.name || 'guest') + '|' + (me.cohort || '');
   if (key === photoProgressKey) return;
@@ -4731,7 +4731,7 @@ function capturePhoto(spot) {
   const min = shanghaiMin();
   const dateStr = y + '年' + m + '月' + day + '日';
   const timeStr = String(Math.floor(min / 60)).padStart(2, '0') + ':' +
-                  String(min % 60).padStart(2, '0');
+                  String(Math.floor(min % 60)).padStart(2, '0');
   const cohortStr = me.cohort ? me.cohort + '届' : '那年夏天';
   // 老相机日期戳（右下，橙色等宽字）
   g.save();
@@ -4791,13 +4791,6 @@ function capturePhoto(spot) {
     photoDone.add(spot.id); firstTime = true;
     savePhotoProgress(); updatePhotoProgress();
   }
-  photoCaptionText = '青春不散场 📸 在深州长江中学的「' + label + '」打卡啦！' +
-    slogan + '，' + cohortStr + '的回忆杀 #深州长江中学 #像素校园 #青春不散场' +
-    ' 作者谢承1 · 抖音 Xcheng1312';
-  const cap = $('photo-caption');
-  cap.textContent = photoCaptionText;
-  cap.classList.remove('hidden');
-  $('photo-copy').classList.remove('hidden');
   const url = out.toDataURL('image/png');
   $('photo-img').src = url;
   const dl = $('photo-download');
@@ -4811,20 +4804,6 @@ function capturePhoto(spot) {
     : '📸 又拍了一张「' + label + '」');
 }
 $('btn-photo').onclick = () => capturePhoto(null);
-$('photo-copy').onclick = async () => {
-  if (!photoCaptionText) return;
-  try {
-    await navigator.clipboard.writeText(photoCaptionText);
-    toast('📋 文案复制好了，发抖音/朋友圈粘上就行');
-  } catch (e) {
-    const ta = document.createElement('textarea');
-    ta.value = photoCaptionText; document.body.appendChild(ta);
-    ta.select();
-    try { document.execCommand('copy'); toast('📋 文案复制好了'); }
-    catch (e2) { toast('长按上面的文案手动复制吧'); }
-    ta.remove();
-  }
-};
 $('photo-close').onclick = () => $('photo-modal').classList.add('hidden');
 $('photo-modal').addEventListener('click', e => {
   if (e.target === $('photo-modal')) $('photo-modal').classList.add('hidden');
