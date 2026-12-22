@@ -336,7 +336,10 @@ function playerGlowOccluders(g, p) {
     const shown = lines.slice(0, 3);
     const bw = Math.max(...shown.map(t => g.measureText(t).width)) + 24;
     const bh = shown.length * 22 + 14;
-    out.push({ x: p.x - bw / 2 - 2, y: p.y - 94 - bh - 2, w: bw + 4, h: bh + 13, frontY: p.y });
+    let bubBottom = p.y - 94; // 与 drawSpeechBubble 同算法（室外站姿）
+    if (p.title) bubBottom = Math.min(bubBottom, p.y - 126);
+    if (p.actWait) bubBottom = Math.min(bubBottom, p.y - 132);
+    out.push({ x: p.x - bw / 2 - 2, y: bubBottom - bh - 2, w: bw + 4, h: bh + 13, frontY: p.y });
   }
   if (p.phone || (p.fruitIcon && Date.now() - (p.fruitAt || 0) < 4200) ||
       (p.emoteAt && Date.now() - p.emoteAt < 1800))
@@ -1627,33 +1630,6 @@ function drawPlayer(g, p, isMe) {
   roundRect(g, tagX - w / 2 + .8, tagY + .8, w - 1.6, 28.4, 8); g.stroke();
   g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillText(tag, tagX, tagY + 16);
-  if (p.bubble && Date.now() - p.bubbleAt < (p.bubbleDur || 4200)) {
-    g.font = '17px "PingFang SC","Microsoft YaHei",sans-serif';
-    // 长句自动换行（自定义夜聊最多30字），最多3行，气泡底边/尾巴位置不变、向上长高
-    const lines = []; let cur = '';
-    for (const ch of p.bubble) {
-      if (cur && g.measureText(cur + ch).width > 252) { lines.push(cur); cur = ch; }
-      else cur += ch;
-    }
-    if (cur) lines.push(cur);
-    const shown = lines.slice(0, 3);
-    if (lines.length > 3) shown[2] = shown[2].slice(0, -1) + '…';
-    const bw = Math.max(...shown.map(t => g.measureText(t).width)) + 24;
-    const bh = shown.length * 22 + 14;
-    const bubX = lieTagY !== null ? lieTagY.x : p.x;          // 躺姿气泡在床上方名字牌之上
-    const bubY = (lieTagY !== null ? tagY - 10 : p.y - 94) - bh;
-    g.fillStyle = 'rgba(10,18,30,.25)';
-    roundRect(g, bubX - bw / 2 + 2, bubY + 3, bw, bh, 11); g.fill();
-    g.fillStyle = 'rgba(255,255,255,.97)';
-    roundRect(g, bubX - bw / 2, bubY, bw, bh, 11); g.fill();
-    g.strokeStyle = 'rgba(120,140,165,.4)'; g.lineWidth = 1.5;
-    roundRect(g, bubX - bw / 2 + .8, bubY + .8, bw - 1.6, bh - 1.6, 10); g.stroke();
-    g.beginPath();                                            // 气泡小尾巴指向人物
-    g.moveTo(bubX - 7, bubY + bh - 1); g.lineTo(bubX + 7, bubY + bh - 1); g.lineTo(bubX, bubY + bh + 9);
-    g.closePath(); g.fill();
-    g.fillStyle = '#26303a';
-    shown.forEach((t, i) => g.fillText(t, bubX, bubY + 18 + i * 22));
-  }
   if (p.fruitIcon && Date.now() - (p.fruitAt || 0) < 4200) { // 刚买的水果头顶冒
     const fa = (Date.now() - p.fruitAt) / 4200;
     g.font = '34px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -1701,7 +1677,45 @@ function drawPlayer(g, p, isMe) {
       g.beginPath(); g.moveTo(p.x + gap, p.y - 34); g.lineTo(p.x + gap - 4, p.y - 52); g.stroke();
     }
   }
+  p._tagX = tagX; p._tagY = tagY; p._jumpY = jumpY; // 供气泡最上层重画定位
   if (jumpY) g.restore();
+}
+/* 说话气泡：独立最上层绘制（所有玩家/家具/建筑画完后统一画），
+   底边上移到称号牌/等待牌之上，站姿躺姿都不被牌子挡 */
+function drawSpeechBubble(g, p) {
+  if (!p.bubble || Date.now() - p.bubbleAt >= (p.bubbleDur || 4200)) return;
+  const tagX = p._tagX !== undefined ? p._tagX : p.x;
+  const tagY = p._tagY !== undefined ? p._tagY : p.y - 86;
+  g.save();
+  if (p._jumpY) g.translate(0, p._jumpY);
+  g.font = '17px "PingFang SC","Microsoft YaHei",sans-serif';
+  // 长句自动换行（自定义夜聊最多30字），最多3行，向上长高
+  const lines = []; let cur = '';
+  for (const ch of p.bubble) {
+    if (cur && g.measureText(cur + ch).width > 252) { lines.push(cur); cur = ch; }
+    else cur += ch;
+  }
+  if (cur) lines.push(cur);
+  const shown = lines.slice(0, 3);
+  if (lines.length > 3) shown[2] = shown[2].slice(0, -1) + '…';
+  const bw = Math.max(...shown.map(t => g.measureText(t).width)) + 24;
+  const bh = shown.length * 22 + 14;
+  let bubBottom = p.pose === 'lie' ? tagY - 10 : p.y - 94; // 无牌时贴名字牌上方
+  if (p.title) bubBottom = Math.min(bubBottom, tagY - 40);  // 避开称号牌（tagY-30~tagY-5）
+  if (p.actWait) bubBottom = Math.min(bubBottom, p.y - 132); // 避开等待牌（p.y-122~p.y-95）
+  const bubX = tagX, bubY = bubBottom - bh;
+  g.fillStyle = 'rgba(10,18,30,.25)';
+  roundRect(g, bubX - bw / 2 + 2, bubY + 3, bw, bh, 11); g.fill();
+  g.fillStyle = 'rgba(255,255,255,.97)';
+  roundRect(g, bubX - bw / 2, bubY, bw, bh, 11); g.fill();
+  g.strokeStyle = 'rgba(120,140,165,.4)'; g.lineWidth = 1.5;
+  roundRect(g, bubX - bw / 2 + .8, bubY + .8, bw - 1.6, bh - 1.6, 10); g.stroke();
+  g.beginPath();                                            // 气泡小尾巴指向人物
+  g.moveTo(bubX - 7, bubY + bh - 1); g.lineTo(bubX + 7, bubY + bh - 1); g.lineTo(bubX, bubY + bh + 9);
+  g.closePath(); g.fill();
+  g.fillStyle = '#26303a'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  shown.forEach((t, i) => g.fillText(t, bubX, bubY + 18 + i * 22));
+  g.restore();
 }
 
 
@@ -2164,6 +2178,7 @@ function drawInterior(g, L, players, now) {
       g.beginPath(); g.moveTo(fx, fy - 15); g.lineTo(fx, fy + 15); g.stroke();
     }
   });
+  players.forEach(p => drawSpeechBubble(g, p)); // 气泡最上层，不被称号牌/名字牌/家具挡
 }
 function drawEntranceDoors(g, buildingId) {
   M.ENTRANCES.forEach(e => {
@@ -3681,6 +3696,7 @@ function frame(now) {
       else if (it.phoneWall) drawPhoneWall(ctx, it.phoneWall);
       else drawPlayer(ctx, it.p, it.p === me);
     });
+    players.forEach(p => drawSpeechBubble(ctx, p)); // 气泡最上层，不被称号牌/建筑/树挡
     // 亮窗重画的前景遮挡盒：人物按身体/名字牌/气泡实际矩形拆（见 playerGlowOccluders），
     // 楼前设施用其实际占地，frontY 为其基底；重画时只挖掉重叠部分，不整窗变黑
     glowOccluders = players.flatMap(p => playerGlowOccluders(ctx, p))
