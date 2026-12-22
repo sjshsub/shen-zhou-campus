@@ -315,6 +315,7 @@ input{font-family:inherit}
 .delete-btn{background:#fff;border:1px solid #f2b8b8;color:#c0392b;
   padding:4px 10px;font-size:13px;border-radius:999px}
 .delete-btn:active{background:#ffe3e3}
+.delete-btn.confirm{background:#c0392b;border-color:#c0392b;color:#fff;font-weight:700}
 #btn-admin.on{background:#c0392b!important;font-weight:700}
 .replies{margin-top:8px;border-top:1px dashed #e3d5a8;padding-top:8px;display:flex;flex-direction:column;gap:7px}
 .reply{background:rgba(255,255,255,.65);border-radius:9px;padding:7px 10px;font-size:13.5px;line-height:1.45}

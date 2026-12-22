@@ -1713,17 +1713,29 @@ function likeBtn(noteId, replyId, item) {
 function isMine(item) { // 作者本人：名字+届别与当前玩家一致
   return item.name === me.name && String(item.cohort) === String(me.cohort);
 }
+let armedDelete = null; // {key, until} 两段式删除确认（不用原生 confirm，手机/自动化浏览器不可靠）
 function deleteBtn(noteId, replyId, item) { // 本人或管理模式才显示删除按钮
   if (!isMine(item) && !adminMode) return null;
+  const key = noteId + ':' + (replyId || '');
+  const armed = armedDelete && armedDelete.key === key && Date.now() < armedDelete.until;
   const b = document.createElement('button');
-  b.className = 'delete-btn'; b.type = 'button'; b.textContent = '🗑 删除';
+  b.className = 'delete-btn' + (armed ? ' confirm' : ''); b.type = 'button';
+  b.textContent = armed ? '确认删除？' : '🗑 删除';
   b.title = replyId ? '删除这条回复' : '删除这条留言';
   b.onclick = () => {
     if (!wsReady()) return toast('还没连上服务器，稍等一下');
-    const ok = confirm(replyId
-      ? '确定删除这条回复吗？删了就找不回来了。'
-      : '确定删除这条留言吗？下面的回复也会一起删掉，删了就找不回来了。');
-    if (!ok) return;
+    if (!armedDelete || armedDelete.key !== key || Date.now() >= armedDelete.until) {
+      armedDelete = { key, until: Date.now() + 3000 };
+      b.classList.add('confirm'); b.textContent = '确认删除？';
+      toast(replyId ? '再点一次确认删除这条回复' : '再点一次确认删除（回复也会一起删）');
+      setTimeout(() => { // 3秒没再点就恢复
+        if (armedDelete && armedDelete.key === key && Date.now() >= armedDelete.until) {
+          armedDelete = null; renderWall();
+        }
+      }, 3100);
+      return;
+    }
+    armedDelete = null;
     const msg = { type: 'note_delete', noteId, replyId: replyId || undefined };
     if (adminMode) msg.code = adminCode;
     if (!send(msg)) toast('还没连上服务器，稍等一下');
