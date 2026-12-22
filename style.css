@@ -441,3 +441,68 @@ input{font-family:inherit}
 #clinic-opts button{background:#fff;color:#b84a63;border:1.5px solid #e88ca0;border-radius:999px;
   padding:9px 15px;font-size:15px;font-weight:700;box-shadow:0 2px 6px rgba(217,107,132,.25)}
 #clinic-opts button:active{transform:scale(.95);background:#fdeef1}
+
+/* ===== 视觉精修：毛玻璃 HUD / 渐变按钮 / 柔和阴影 / 入场与面板 ===== */
+#info{background:linear-gradient(160deg,rgba(22,42,68,.88),rgba(10,25,45,.84));
+  border:1px solid rgba(255,255,255,.18);border-radius:16px;
+  box-shadow:0 8px 24px rgba(0,0,0,.35);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+#info .school{letter-spacing:1px;text-shadow:0 1px 3px rgba(0,0,0,.5)}
+#info .motto{color:#ffd9a0;letter-spacing:2px}
+#minimap{border:2px solid rgba(255,255,255,.65);border-radius:14px;
+  box-shadow:0 8px 22px rgba(0,0,0,.38)}
+#topbtns button,#topbtns2 button{background:linear-gradient(180deg,rgba(30,52,82,.92),rgba(14,30,52,.92));
+  border:1px solid rgba(255,255,255,.2);border-radius:999px;
+  box-shadow:0 4px 12px rgba(0,0,0,.32);transition:transform .12s ease,filter .12s ease}
+#topbtns button:active,#topbtns2 button:active{transform:scale(.93);filter:brightness(1.25)}
+#btn-chat{background:linear-gradient(180deg,rgba(34,60,94,.94),rgba(16,34,58,.94));
+  border:1px solid rgba(255,255,255,.22);box-shadow:0 6px 18px rgba(0,0,0,.38)}
+#btn-chat:active{transform:translateY(-50%) scale(.94)}
+#emote-bar button{background:linear-gradient(180deg,rgba(30,52,82,.92),rgba(14,30,52,.92));
+  border:1px solid rgba(255,255,255,.2);box-shadow:0 4px 12px rgba(0,0,0,.32)}
+#joystick{background:radial-gradient(circle at 50% 42%,rgba(255,255,255,.22),rgba(255,255,255,.08) 68%);
+  border:2px solid rgba(255,255,255,.45);box-shadow:0 8px 24px rgba(0,0,0,.3),inset 0 0 24px rgba(255,255,255,.12)}
+#stick{background:radial-gradient(circle at 36% 30%,#ffffff,#d7e2ee 72%);
+  box-shadow:0 5px 14px rgba(0,0,0,.4),inset 0 -3px 7px rgba(90,120,160,.35)}
+#toast{background:linear-gradient(180deg,rgba(30,52,82,.96),rgba(14,30,52,.96));
+  border:1px solid rgba(255,255,255,.22);border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.42)}
+#scene-label{background:linear-gradient(180deg,rgba(30,52,82,.92),rgba(14,30,52,.92));
+  border:1px solid rgba(255,255,255,.2);box-shadow:0 5px 16px rgba(0,0,0,.35)}
+/* 主行动按钮统一渐变+描边 */
+#btn-note{background:linear-gradient(180deg,#d94a3a,#b02e20);border:2px solid rgba(255,255,255,.55)}
+#btn-activity,#btn-seat{background:linear-gradient(180deg,#28a05c,#176b3a);border:2px solid rgba(255,255,255,.5)}
+#btn-enter-building,#btn-exit-building{background:linear-gradient(180deg,#35649c,#21476e);border:2px solid rgba(255,255,255,.45)}
+#btn-checkin{background:linear-gradient(180deg,#ec6a8a,#c93a5e);border:2px solid rgba(255,255,255,.5)}
+#btn-phone{background:linear-gradient(180deg,#f0aa1e,#cf7f08);border:2px solid rgba(255,255,255,.5)}
+#btn-graffiti{background:linear-gradient(180deg,#72808d,#4c5965);border:2px solid rgba(255,255,255,.45)}
+#btn-dorm-talk{background:linear-gradient(180deg,#9668c4,#6d3f96);border:2px solid rgba(255,255,255,.5)}
+#announce-bar{background:linear-gradient(90deg,#c73e2c,#a82a1c);
+  border:1px solid rgba(255,255,255,.35);box-shadow:0 6px 20px rgba(140,30,18,.5)}
+/* 面板毛玻璃 */
+#chat,#online-panel,#pm-panel,#announce-panel,#phone-panel,#graffiti-panel{
+  background:linear-gradient(170deg,rgba(22,40,64,.96),rgba(11,22,40,.96));
+  border:1px solid rgba(255,255,255,.16);border-radius:18px;
+  box-shadow:0 14px 40px rgba(0,0,0,.5)}
+#chat-send,#pm-send{background:linear-gradient(180deg,#35a866,#217a47)}
+.online-item{background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.1);border-radius:12px}
+.online-item:active{background:rgba(255,255,255,.18)}
+/* 入场卡 */
+#entry{background:linear-gradient(180deg,rgba(20,46,32,.5),rgba(8,20,38,.72))}
+.entry-card{background:linear-gradient(180deg,#fffaf0,#f7ecd2);border-radius:22px;
+  border:2px solid rgba(201,168,106,.55);box-shadow:0 18px 50px rgba(0,0,0,.5)}
+.entry-card h1{color:#274b73}
+.entry-card label input{border-radius:13px;box-shadow:inset 0 2px 5px rgba(120,95,50,.12)}
+.entry-card label input:focus{outline:none;border-color:#c0392b;box-shadow:0 0 0 3px rgba(192,57,43,.18)}
+.gender{border-radius:13px;border:2px solid transparent;transition:all .15s ease}
+.gender.on{background:linear-gradient(180deg,#35649c,#21476e);border-color:rgba(255,255,255,.6);
+  box-shadow:0 5px 14px rgba(39,75,115,.4)}
+.hair{border-radius:15px;transition:all .15s ease}
+.hair.on{border-color:#c0392b;box-shadow:0 5px 14px rgba(192,57,43,.28);transform:translateY(-2px)}
+#btn-enter{background:linear-gradient(180deg,#d94a3a,#a82a1c);border-radius:15px;
+  box-shadow:0 8px 20px rgba(168,42,28,.45);letter-spacing:2px}
+#btn-enter:active{transform:scale(.98)}
+/* 留言墙 */
+.wall-card{background:linear-gradient(180deg,#fffaf0,#f9efD6);border-radius:20px;
+  border:2px solid rgba(201,168,106,.5);box-shadow:0 16px 46px rgba(0,0,0,.45)}
+.note{border-radius:12px;box-shadow:0 3px 9px rgba(150,120,60,.16)}
+.reply{border-radius:11px}
+.watermark,#watermark{backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
