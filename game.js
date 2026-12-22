@@ -84,7 +84,7 @@ const me = { id: null, secret: sessionStorage.getItem('campus_secret') || '',
   x: M.SPAWN.x, y: M.SPAWN.y, dir: 'down', walk: 0, moving: false,
   scene: 'outdoor', pose: null, seat: null, phone: null };
 const others = new Map(); // id -> {.., tx, ty 目标位置用于插值}
-let notes = [], onlineCount = 0, peakCount = 0, peakAt = null, entered = false;
+let notes = [], onlineCount = 0, entered = false;
 let phoneBusy = {};                          // phoneId -> playerId（电话占用，全员同步）
 let graffitiStrokes = { east: [], west: [] }; // 两面涂鸦墙笔画（持久化，welcome 下发）
 const SPEED = 246; // px/s，地图放大1.45倍后略调快（原205 x1.2），免得走太慢
@@ -1779,15 +1779,10 @@ function send(o) { // 以 socket 实际状态为准，返回是否真的发出�
   ws.send(JSON.stringify(o));
   return true;
 }
-function applyPeak(m) { // 服务端下发的历史最高同时在线（只增不减，防旧消息覆盖）
-  if (Number(m.peak) > peakCount) { peakCount = Number(m.peak); peakAt = m.peakAt || null; }
-  if (peakCount < onlineCount) peakCount = onlineCount;
-}
 function setOnline() {
   $('online').textContent = wsOpen
-    ? `● 当前 ${onlineCount} 人 · 历史最高 ${peakCount} 人 · 你是 ${me.name}（${me.cohort}届）`
+    ? `● 当前 ${onlineCount} 人 · 你是 ${me.name}（${me.cohort}届）`
     : '● 未连接，正在重连…';
-  $('online').title = peakAt ? '历史最高出现在 ' + fmtTime(peakAt) : '';
   $('online').style.color = wsOpen ? '#7ee787' : '#ffb86b';
 }
 function onMsg(m) {
@@ -1797,7 +1792,7 @@ function onMsg(m) {
       if (m.secret) { me.secret = m.secret; sessionStorage.setItem('campus_secret', m.secret); }
       others.clear();
       (m.players || []).forEach(p => { if (p.id !== me.id) others.set(p.id, { ...p, tx: p.x, ty: p.y }); });
-      notes = m.notes || []; onlineCount = m.online || others.size + 1; applyPeak(m);
+      notes = m.notes || []; onlineCount = m.online || others.size + 1;
       myCheckins = new Set(m.checkins || []); me.title = m.title || null;
       applyAnnounce(m.announce || null, false); updateCheckinProgress();
       activities = m.activities || [];
@@ -1814,9 +1809,9 @@ function onMsg(m) {
       break;
     case 'player_joined':
       if (m.player.id !== me.id) { others.set(m.player.id, { ...m.player, tx: m.player.x, ty: m.player.y }); addSys(`${m.player.name} 进入了校园`); }
-      onlineCount = m.online; applyPeak(m); setOnline(); break;
+      onlineCount = m.online; setOnline(); break;
     case 'player_left':
-      others.delete(m.id); onlineCount = m.online; applyPeak(m); setOnline(); break;
+      others.delete(m.id); onlineCount = m.online; setOnline(); break;
     case 'scene_changed':
       me.scene = m.scene; me.x = m.x; me.y = m.y;
       me.pose = null; me.seat = null; me.moving = false;
@@ -2999,9 +2994,8 @@ function updatePmBadge() {
   $('btn-online').innerHTML = '👥 在线' + (n ? '<span class="badge">' + n + '</span>' : '');
 }
 function renderOnline() {
-  const pk = $('online-peak');
-  if (pk) pk.textContent = `当前 ${onlineCount} 人 · 历史最高 ${peakCount} 人` +
-    (peakAt ? `（${fmtTime(peakAt)}）` : '');
+  const pk = $('online-count');
+  if (pk) pk.textContent = `当前 ${onlineCount} 人`;
   const list = $('online-list'); list.innerHTML = '';
   const where = p => !p.scene || p.scene === 'outdoor' ? '室外'
     : ((M.entranceById(p.scene) || {}).label || '室内');
