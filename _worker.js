@@ -4,6 +4,15 @@
    世界边界 + 留言墙距离（建筑碰撞仍由前端执行）；其余协议与主版本一致，
    前端 public/ 原样复用，config.js 的 wsUrl 留空（同源）。 */
 const WALL = { cx: 1334, cy: 4106, radius: 210 };
+/* 东西向铁栅栏（与 public/map-data.js FENCE 同步快照）：长楼南边、超市北边，
+   西端近西墙，东端 1391..1481 为 90px 出入口通中轴大道 */
+const FENCE_SEGMENTS = [{ x: 95, y: 1693, w: 1296, h: 14 }];
+const fenceHits = (x, y, r) => FENCE_SEGMENTS.some(c => {
+  const nx = Math.max(c.x, Math.min(x, c.x + c.w));
+  const ny = Math.max(c.y, Math.min(y, c.y + c.h));
+  const dx = x - nx, dy = y - ny;
+  return dx * dx + dy * dy < r * r;
+});
 /* 打卡寻宝 6 点（与 public/map-data.js CHECKINS 同步快照） */
 const CHECKINS = [
   { id:'gate', label:'学校大门', x:1595, y:4118, radius:170 },
@@ -271,7 +280,7 @@ export class CampusRoom {
           x: SPAWN.x + (Math.random() * 60 - 30), y: SPAWN.y,
           dir: 'up', moving: false, activity: null,
           scene: 'outdoor', pose: null, seat: null, returnX: 0, returnY: 0,
-          lastPosAt: Date.now(), lastChatAt: 0, lastNoteAt: 0, lastReplyAt: 0, lastLikeAt: 0, lastEmoteAt: 0, lastPmAt: 0, lastDormTalkAt: 0, dormTalkIdx: 0 };
+          lastPosAt: Date.now(), lastChatAt: 0, lastNoteAt: 0, lastReplyAt: 0, lastLikeAt: 0, lastEmoteAt: 0, lastPmAt: 0, lastDormTalkAt: 0, dormTalkIdx: 0, lastDeleteAt: 0, lastAdminAt: 0 };
         this.players.set(server, me); this.bySecret.set(secret, id);
         send({ type: 'welcome', id, secret, online: this.players.size, serverNow: Date.now(),
           players: [...this.players.values()].map(p => this.pub(p)),
@@ -454,7 +463,7 @@ export class CampusRoom {
           const z = zoneById(me.activity);
           const x = Number(m.x), y = Number(m.y);
           this.actLeave(me, true);
-          if (z && isFinite(x) && isFinite(y) &&
+          if (z && isFinite(x) && isFinite(y) && !fenceHits(x, y, 14) &&
               x > 70 && x < WORLD.w - 70 && y > 70 && y < WORLD.h - 38 &&
               Math.hypot(x - z.cx, y - z.cy) < 520) { me.x = x; me.y = y; }
           me.moving = false; me.lastPosAt = Date.now();
@@ -496,7 +505,7 @@ export class CampusRoom {
           }
         }
         const now = Date.now(), dt = Math.max((now - me.lastPosAt) / 1000, .05);
-        if (Math.hypot(x - me.x, y - me.y) > 325 * dt + 40 ||
+        if (Math.hypot(x - me.x, y - me.y) > 325 * dt + 40 || fenceHits(x, y, 14) ||
             x < 70 || x > WORLD.w - 70 || y < 70 || y > WORLD.h - 38) {
           return send({ type: 'correction', x: Math.round(me.x), y: Math.round(me.y) });
         }
@@ -550,7 +559,7 @@ export class CampusRoom {
         this.broadcast({ type: 'note_added', note });
       } else if (m.type === 'note_reply') {
         // 回复留言：身份以连接为准，须站在留言墙边（同主版本协议）
-        const reject = reason => send({ type: 'note_reply_rejected', reason });
+        const reject = reason => send({ type: 'note_reply_rejected', noteId: Number(m.noteId) || null, reason });
         const noteId = Number(m.noteId);
         if (!Number.isInteger(noteId) || noteId <= 0) return reject('这条留言不存在了');
         if (typeof m.text !== 'string') return reject('回复不能为空');
@@ -573,7 +582,7 @@ export class CampusRoom {
         await this.saveNotes();
         this.broadcast({ type: 'note_reply_added', noteId, reply });
       } else if (m.type === 'note_like') {
-        const reject = reason => send({ type: 'note_like_rejected', reason });
+        const reject = reason => send({ type: 'note_like_rejected', noteId: Number(m.noteId) || null, replyId: m.replyId != null ? Number(m.replyId) : null, reason });
         const noteId = Number(m.noteId);
         const replyId = m.replyId != null ? Number(m.replyId) : null;
         if (!Number.isInteger(noteId) || noteId <= 0) return reject('这条留言不存在了');
@@ -594,6 +603,37 @@ export class CampusRoom {
         await this.saveNotes();
         this.broadcast({ type: 'note_liked', noteId, replyId, likes: target.likes,
           likeBy: target.likeBy, by: key, liked });
+      } else if (m.type === 'admin_unlock') {
+        // 管理留言模式：先验作者口令（复用公告口令，同主版本协议）
+        if (Date.now() - me.lastAdminAt < 1000)
+          return send({ type: 'admin_rejected', reason: '试太快啦，稍等一下' });
+        me.lastAdminAt = Date.now();
+        if (!(await this.announceCodeOk(m.code)))
+          return send({ type: 'admin_rejected', reason: '口令不正确' });
+        send({ type: 'admin_unlocked' });
+      } else if (m.type === 'note_delete') {
+        // 删除留言/回复：作者本人（名字+届别）或管理员口令，不限位置；
+        // 删留言连带回复一起删（回复内嵌在留言对象里），落盘后广播
+        const reject = reason => send({ type: 'note_delete_rejected', noteId: Number(m.noteId) || null, replyId: m.replyId != null ? Number(m.replyId) : null, reason });
+        const noteId = Number(m.noteId);
+        const replyId = m.replyId != null ? Number(m.replyId) : null;
+        if (!Number.isInteger(noteId) || noteId <= 0) return reject('这条留言不存在了');
+        if (replyId != null && (!Number.isInteger(replyId) || replyId <= 0)) return reject('这条回复不存在了');
+        if (Date.now() - me.lastDeleteAt < 400) return reject('删太快啦，稍等一下');
+        const notes = await this.loadNotes();
+        const note = notes.find(n => n.id === noteId);
+        if (!note) return reject('这条留言不存在了');
+        const target = replyId ? (note.replies || []).find(r => r.id === replyId) : note;
+        if (!target) return reject('这条回复不存在了');
+        const isOwn = target.name === me.name && String(target.cohort) === String(me.cohort);
+        const isAdmin = m.code != null && await this.announceCodeOk(m.code);
+        if (!isOwn && !isAdmin)
+          return reject(m.code != null ? '口令不正确' : '只能删除自己的留言');
+        me.lastDeleteAt = Date.now();
+        if (replyId) note.replies = (note.replies || []).filter(r => r.id !== replyId);
+        else this.notes = notes.filter(n => n.id !== noteId);
+        await this.saveNotes();
+        this.broadcast({ type: 'note_deleted', noteId, replyId });
       } else if (m.type === 'emote') {
         if (!['wave', 'jump', 'heart', 'clap'].includes(m.kind)) return;
         if (Date.now() - me.lastEmoteAt < 1200)

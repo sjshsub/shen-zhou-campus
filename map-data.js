@@ -142,12 +142,22 @@
     return { x: z.cx + ((slot % 5) - 2) * 56, y: z.cy + (slot < 5 ? -34 : 40) };
   }
 
-  // 大门石柱 + 雕像基座 + 乒乓球台 + 绿化带碰撞（小矩形，玩家可绕行）
+  /* 东西向铁栅栏（卫星图：连通教学楼/宿舍楼南边、超市北边）：
+     西端近西墙，东端到中部南北中轴大道西缘，东端留 90px 出入口
+     （不堵食堂/超市门口与雕像，南北经出入口或大道通行）。
+     长楼南缘 y=1511、超市北缘 y=1892，栅栏线取中间空地 y=1700。 */
+  var FENCE = { y: 1700, x1: 95, x2: px(1100) - 114, gateW: 90, segments: [] };
+  FENCE.gateX = FENCE.x2 - FENCE.gateW; // 出入口 x 1391..1481
+  FENCE.segments.push({ x: FENCE.x1, y: FENCE.y - 7,
+    w: FENCE.gateX - FENCE.x1, h: 14 });
+
+  // 大门石柱 + 雕像基座 + 乒乓球台 + 绿化带 + 铁栅栏碰撞（小矩形，玩家可绕行）
   var EXTRA_COLLIDERS = [
     { x: px(1100) - 22, y: px(2956) - 28, w: 44, h: 56 }, // 门柱
     { x: STATUE.x, y: STATUE.y, w: STATUE.w, h: STATUE.h } // 陶行知雕像基座
   ].concat(TT_TABLES.map(function (t) { return { x:t.x, y:t.y, w:t.w, h:t.h }; }))
-   .concat(GREENBELT.segments);
+   .concat(GREENBELT.segments)
+   .concat(FENCE.segments);
 
   function colliders() {
     return BUILDINGS.map(function (b) { return { x:b.x, y:b.y, w:b.w, h:b.h }; })
@@ -414,7 +424,7 @@
   return { SCALE:SCALE, WORLD:WORLD, SPAWN:SPAWN, WALL:WALL, BUILDINGS:BUILDINGS,
            CHECKINS:CHECKINS, checkinById:checkinById,
            STATUE:STATUE, TRACK:TRACK, COURTS:COURTS, TT_TABLES:TT_TABLES,
-           GREENBELT:GREENBELT, BASKETBALL:BASKETBALL, BADMINTON:BADMINTON,
+           GREENBELT:GREENBELT, FENCE:FENCE, BASKETBALL:BASKETBALL, BADMINTON:BADMINTON,
            ZONES:ZONES, zoneById:zoneById, nearZone:nearZone, zoneSpot:zoneSpot,
            colliders:colliders, hits:hits,
            INTERIORS:INTERIORS, ENTRANCES:ENTRANCES,

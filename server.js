@@ -156,6 +156,48 @@ async function saveLikes(noteId, replyId, likeBy) { // 点赞落盘
   if (t) t.likeBy = likeBy;
   writeLocalStore();
 }
+/* 留言删除：查作者（不限最近200条缓存）+ 持久化删除（删留言连带回复） */
+async function findNoteTarget(noteId, replyId) { // 返回 {name,cohort} 或 null
+  const cached = notesCache.find(n => n.id === noteId);
+  if (cached) {
+    const t = replyId ? (cached.replies || []).find(r => r.id === replyId) : cached;
+    if (t) return { name: t.name, cohort: t.cohort };
+    if (!replyId) return null;
+  }
+  if (turso) {
+    const rs = replyId
+      ? await turso.execute({ sql: 'SELECT name, cohort FROM replies WHERE id = ? AND note_id = ?',
+          args: [replyId, noteId] })
+      : await turso.execute({ sql: 'SELECT name, cohort FROM notes WHERE id = ?', args: [noteId] });
+    return rs.rows.length ? { name: rs.rows[0].name, cohort: rs.rows[0].cohort } : null;
+  }
+  const st = readLocalStore();
+  const t = replyId ? st.replies.find(r => r.id === replyId && r.noteId === noteId)
+                    : st.notes.find(n => n.id === noteId);
+  return t ? { name: t.name, cohort: t.cohort } : null;
+}
+async function deleteNoteTarget(noteId, replyId) { // 落盘删除，并同步内存缓存
+  if (turso) {
+    if (replyId) await turso.execute({ sql: 'DELETE FROM replies WHERE id = ? AND note_id = ?',
+      args: [replyId, noteId] });
+    else {
+      await turso.execute({ sql: 'DELETE FROM replies WHERE note_id = ?', args: [noteId] });
+      await turso.execute({ sql: 'DELETE FROM notes WHERE id = ?', args: [noteId] });
+    }
+  } else {
+    const st = readLocalStore();
+    if (replyId) st.replies = st.replies.filter(r => !(r.id === replyId && r.noteId === noteId));
+    else {
+      st.notes = st.notes.filter(n => n.id !== noteId);
+      st.replies = st.replies.filter(r => r.noteId !== noteId);
+    }
+    writeLocalStore();
+  }
+  if (replyId) {
+    const n = notesCache.find(x => x.id === noteId);
+    if (n) n.replies = (n.replies || []).filter(r => r.id !== replyId);
+  } else notesCache = notesCache.filter(n => n.id !== noteId);
+}
 /* 打卡进度：按「名字|届别」保存，集齐 6 点解锁称号 */
 const CHECKIN_TITLE = '校园打卡达人';
 let checkinStore = {};   // key -> [spotId]
@@ -429,7 +471,7 @@ wss.on('connection', ws => {
         x: M.SPAWN.x + (Math.random() * 60 - 30), y: M.SPAWN.y,
         dir: 'up', moving: false, activity: null,
         scene: 'outdoor', pose: null, seat: null, returnX: 0, returnY: 0,
-        lastPosAt: Date.now(), lastChatAt: 0, lastNoteAt: 0, lastReplyAt: 0, lastLikeAt: 0, lastEmoteAt: 0, lastPmAt: 0, lastDormTalkAt: 0, dormTalkIdx: 0 };
+        lastPosAt: Date.now(), lastChatAt: 0, lastNoteAt: 0, lastReplyAt: 0, lastLikeAt: 0, lastEmoteAt: 0, lastPmAt: 0, lastDormTalkAt: 0, dormTalkIdx: 0, lastDeleteAt: 0, lastAdminAt: 0 };
       players.set(id, me); bySecret.set(secret, id);
       send({ type: 'welcome', id, secret, online: players.size, serverNow: Date.now(),
         players: [...players.values()].map(pub), notes: notesCache, chat: chatHistory,
@@ -725,7 +767,7 @@ wss.on('connection', ws => {
       broadcast({ type: 'note_added', note });
     } else if (m.type === 'note_reply') {
       // 回复留言：身份以连接为准（忽略客户端自报名字），须站在留言墙边
-      const reject = reason => send({ type: 'note_reply_rejected', reason });
+      const reject = reason => send({ type: 'note_reply_rejected', noteId: Number(m.noteId) || null, reason });
       const noteId = Number(m.noteId);
       if (!Number.isInteger(noteId) || noteId <= 0) return reject('这条留言不存在了');
       if (typeof m.text !== 'string') return reject('回复不能为空');
@@ -754,7 +796,7 @@ wss.on('connection', ws => {
       broadcast({ type: 'note_reply_added', noteId, reply });
     } else if (m.type === 'note_like') {
       // 点赞/取消：留言或回复，一人一赞（身份=名字|届别），身份以连接为准
-      const reject = reason => send({ type: 'note_like_rejected', reason });
+      const reject = reason => send({ type: 'note_like_rejected', noteId: Number(m.noteId) || null, replyId: m.replyId != null ? Number(m.replyId) : null, reason });
       const noteId = Number(m.noteId);
       const replyId = m.replyId != null ? Number(m.replyId) : null;
       if (!Number.isInteger(noteId) || noteId <= 0) return reject('这条留言不存在了');
@@ -776,6 +818,40 @@ wss.on('connection', ws => {
       }
       broadcast({ type: 'note_liked', noteId, replyId, likes: target.likes,
         likeBy: target.likeBy, by: key, liked });
+    } else if (m.type === 'admin_unlock') {
+      // 管理留言模式：先验作者口令（复用公告口令），通过后前端才显示全部删除按钮
+      if (Date.now() - me.lastAdminAt < 1000)
+        return send({ type: 'admin_rejected', reason: '试太快啦，稍等一下' });
+      me.lastAdminAt = Date.now();
+      if (!announceCodeOk(m.code))
+        return send({ type: 'admin_rejected', reason: '口令不正确' });
+      send({ type: 'admin_unlocked' });
+    } else if (m.type === 'note_delete') {
+      // 删除留言/回复：作者本人（名字+届别与连接身份一致）或管理员（口令校验）；
+      // 不限位置（同点赞）。注意身份是入场自报的名字+届别，同名同届可冒充删，
+      // 与点赞/打卡同一身份模型；删他人留言必须有作者口令。
+      const reject = reason => send({ type: 'note_delete_rejected', noteId: Number(m.noteId) || null, replyId: m.replyId != null ? Number(m.replyId) : null, reason });
+      const noteId = Number(m.noteId);
+      const replyId = m.replyId != null ? Number(m.replyId) : null;
+      if (!Number.isInteger(noteId) || noteId <= 0) return reject('这条留言不存在了');
+      if (replyId != null && (!Number.isInteger(replyId) || replyId <= 0)) return reject('这条回复不存在了');
+      if (Date.now() - me.lastDeleteAt < 400) return reject('删太快啦，稍等一下');
+      let target = null;
+      try { target = await findNoteTarget(noteId, replyId); } catch (e) {
+        console.error('[delete] 查询失败', e.message);
+        return reject('删除失败，请稍后再试');
+      }
+      if (!target) return reject(replyId ? '这条回复不存在了' : '这条留言不存在了');
+      const isOwn = target.name === me.name && String(target.cohort) === String(me.cohort);
+      const isAdmin = m.code != null && announceCodeOk(m.code);
+      if (!isOwn && !isAdmin)
+        return reject(m.code != null ? '口令不正确' : '只能删除自己的留言');
+      me.lastDeleteAt = Date.now();
+      try { await deleteNoteTarget(noteId, replyId); } catch (e) {
+        console.error('[delete] 保存失败', e.message);
+        return reject('删除失败，请稍后再试');
+      }
+      broadcast({ type: 'note_deleted', noteId, replyId });
     } else if (m.type === 'emote') {
       // 动作表情：挥手/跳/比心/鼓掌，同场景广播，冷却防刷
       const KINDS = ['wave', 'jump', 'heart', 'clap'];

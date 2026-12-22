@@ -429,6 +429,35 @@ function drawGround(g, cam) {
     const gx0 = gb.segments[i].x + gb.segments[i].w, gx1 = gb.segments[i + 1].x;
     g.fillRect(gx0, gb.y - 2, gx1 - gx0, gb.h + 4);
   }
+  // 东西向铁栅栏：长楼南边、超市北边，西端近西墙，东端出入口通中轴大道
+  const fc = M.FENCE;
+  g.fillStyle = '#ddd3b8'; // 出入口地面小路
+  g.fillRect(fc.gateX, fc.y - 26, fc.gateW, 52);
+  fc.segments.forEach(seg => {
+    g.fillStyle = 'rgba(0,0,0,.22)'; g.fillRect(seg.x, fc.y + 8, seg.w, 7); // 地面阴影
+    g.fillStyle = '#2b3138'; // 竖杆（带尖头）
+    for (let bx = seg.x + 8; bx < seg.x + seg.w - 4; bx += 22) {
+      g.fillRect(bx, fc.y - 34, 4, 42);
+      g.beginPath(); g.moveTo(bx - 1, fc.y - 34); g.lineTo(bx + 2, fc.y - 42);
+      g.lineTo(bx + 5, fc.y - 34); g.closePath(); g.fill();
+    }
+    g.fillStyle = '#39424c'; // 两道横杆
+    g.fillRect(seg.x, fc.y - 30, seg.w, 5);
+    g.fillRect(seg.x, fc.y - 8, seg.w, 5);
+    g.fillStyle = '#22282f'; // 立柱（粗柱+柱帽+基座）
+    for (let px2 = seg.x; px2 <= seg.x + seg.w; px2 += 162) {
+      const cxp = Math.min(px2, seg.x + seg.w - 5);
+      g.fillRect(cxp - 5, fc.y - 46, 10, 54);
+      g.fillRect(cxp - 8, fc.y - 52, 16, 7);
+      g.fillStyle = '#8a8f94'; g.fillRect(cxp - 9, fc.y + 4, 18, 7);
+      g.fillStyle = '#22282f';
+    }
+  });
+  // 出入口东侧门柱（西侧即栅栏端柱）
+  g.fillStyle = '#22282f';
+  g.fillRect(fc.x2 - 5, fc.y - 46, 10, 54);
+  g.fillRect(fc.x2 - 8, fc.y - 52, 16, 7);
+  g.fillStyle = '#8a8f94'; g.fillRect(fc.x2 - 9, fc.y + 4, 18, 7);
   // 围墙
   g.strokeStyle = '#9a8f78'; g.lineWidth = 12;
   const inset = Math.round(50 * M.SCALE);
@@ -1089,6 +1118,10 @@ function drawMinimap() {
   M.TT_TABLES.forEach(t => mm.fillRect(t.x * sx, t.y * sy, 3, 1.8));
   mm.fillStyle = '#7fd8a4'; // 羽毛球场 x2（东弯道）
   M.BADMINTON.forEach(bd => mm.fillRect(bd.x * sx, bd.y * sy, Math.max(3, bd.w * sx), Math.max(2, bd.h * sy)));
+  mm.strokeStyle = '#22282f'; mm.lineWidth = 1.6; // 铁栅栏（东端留出入口）
+  M.FENCE.segments.forEach(seg => { mm.beginPath();
+    mm.moveTo(seg.x * sx, M.FENCE.y * sy);
+    mm.lineTo((seg.x + seg.w) * sx, M.FENCE.y * sy); mm.stroke(); });
   mm.fillStyle = '#fff'; mm.strokeStyle = '#e8b93c'; mm.lineWidth = 1.6; // 陶行知雕像标记
   mm.beginPath(); mm.arc(M.STATUE.cx * sx, M.STATUE.baseY * sy, 3.2, 0, 7); mm.fill(); mm.stroke();
   mm.fillStyle = '#ffd23f';
@@ -1377,16 +1410,23 @@ function connect() {
   connectStartedAt = Date.now();
   clearTimeout(wakeTimer);
   wakeTimer = setTimeout(() => { if (!wsOpen && entered) $('wake').classList.remove('hidden'); }, 3000);
-  try { ws = new WebSocket(wsUrl()); } catch (e) { scheduleReconnect(); return; }
-  ws.onopen = () => {
+  let sock;
+  try { sock = new WebSocket(wsUrl()); } catch (e) { scheduleReconnect(); return; }
+  ws = sock;
+  // 事件按 socket 身份校验：重连后旧 socket 的 onclose 不能把新连接的 wsOpen 置 false，
+  // 否则 send() 静默丢弃点赞/回复等消息且无任何提示（线上实测 bug）
+  sock.onopen = () => {
+    if (ws !== sock) return;
     wsOpen = true; reconnectMs = 1500;
     $('wake').classList.add('hidden');
     send({ type: 'join', name: me.name, cohort: me.cohort, gender: me.gender, hair: me.hair,
            secret: me.secret || undefined, x: me.x, y: me.y });
   };
-  ws.onmessage = ev => { let m; try { m = JSON.parse(ev.data); } catch (e) { return; } onMsg(m); };
-  ws.onclose = () => { wsOpen = false; setOnline(); scheduleReconnect(); };
-  ws.onerror = () => { try { ws.close(); } catch (e) {} };
+  sock.onmessage = ev => { if (ws !== sock) return;
+    let m; try { m = JSON.parse(ev.data); } catch (e) { return; } onMsg(m); };
+  sock.onclose = () => { if (ws !== sock) return;
+    wsOpen = false; setOnline(); scheduleReconnect(); };
+  sock.onerror = () => { try { sock.close(); } catch (e) {} };
 }
 function scheduleReconnect() {
   if (!entered) return;
@@ -1394,7 +1434,13 @@ function scheduleReconnect() {
   reconnectMs = Math.min(reconnectMs * 1.6, 15000);
 }
 $('wake-retry').onclick = () => { reconnectMs = 1500; if (!wsOpen) connect(); };
-function send(o) { if (wsOpen && ws.readyState === 1) ws.send(JSON.stringify(o)); }
+function wsReady() { return !!(ws && ws.readyState === 1); }
+function send(o) { // 以 socket 实际状态为准，返回是否真的发出（防静默丢弃）
+  if (!wsReady()) { wsOpen = false; return false; }
+  wsOpen = true;
+  ws.send(JSON.stringify(o));
+  return true;
+}
 function setOnline() {
   $('online').textContent = wsOpen
     ? `● 在线 ${onlineCount} 人 · 你是 ${me.name}（${me.cohort}届）`
@@ -1479,19 +1525,66 @@ function onMsg(m) {
     case 'note_reply_added': {
       const n = notes.find(x => x.id === m.noteId);
       if (n) { n.replies = n.replies || [];
+        // 去掉自己的乐观临时回复，换成服务端正式回复
+        n.replies = n.replies.filter(r => !(r.pending && r.name === m.reply.name &&
+          String(r.cohort) === String(m.reply.cohort) && r.text === m.reply.text));
         if (!n.replies.some(r => r.id === m.reply.id)) n.replies.push(m.reply); }
+      if (m.reply.name === me.name && String(m.reply.cohort) === String(me.cohort)) {
+        const inp = document.querySelector(`.reply-input[data-note="${m.noteId}"]`);
+        if (inp && inp.value.trim() === m.reply.text) inp.value = '';
+      }
       renderWall();
       if ($('wall-panel').classList.contains('hidden')) toast('💬 留言墙有新回复');
       break; }
-    case 'note_reply_rejected':
-      toast(m.reason || '回复失败'); break;
+    case 'note_reply_rejected': {
+      // 回滚乐观临时回复；输入框草稿保留（发送时不再预先清空）
+      notes.forEach(n => { if (!m.noteId || n.id === m.noteId)
+        n.replies = (n.replies || []).filter(r => !r.pending); });
+      renderWall();
+      toast(m.reason || '回复失败'); break; }
     case 'note_liked': {
+      pendingLikes.delete(m.noteId + '/' + (m.replyId || 0));
       const n = notes.find(x => x.id === m.noteId);
       const t = n && (m.replyId ? (n.replies || []).find(r => r.id === m.replyId) : n);
       if (t) { t.likes = m.likes; t.likeBy = m.likeBy || []; }
       renderWall(); break; }
-    case 'note_like_rejected':
-      toast(m.reason || '点赞失败'); break;
+    case 'note_like_rejected': {
+      // 回滚乐观更新
+      const keys = m.noteId ? [m.noteId + '/' + (m.replyId || 0)] : [...pendingLikes.keys()];
+      keys.forEach(k => {
+        const prev = pendingLikes.get(k); pendingLikes.delete(k);
+        if (!prev) return;
+        const [nid, rid] = k.split('/').map(Number);
+        const n = notes.find(x => x.id === nid);
+        const t = n && (rid ? (n.replies || []).find(r => r.id === rid) : n);
+        if (t) { t.likeBy = prev; t.likes = prev.length; }
+      });
+      renderWall();
+      toast(m.reason || '点赞失败'); break; }
+    case 'note_deleted': {
+      if (m.replyId) {
+        const n = notes.find(x => x.id === m.noteId);
+        if (n) n.replies = (n.replies || []).filter(r => r.id !== m.replyId);
+      } else {
+        notes = notes.filter(x => x.id !== m.noteId);
+        expandedNotes.delete(m.noteId);
+      }
+      renderWall();
+      if (!$('wall-panel').classList.contains('hidden'))
+        toast(m.replyId ? '回复已删除' : '留言已删除');
+      break; }
+    case 'note_delete_rejected':
+      toast(m.reason || '删除失败'); break;
+    case 'admin_unlocked':
+      adminMode = true;
+      $('btn-admin').textContent = '🛠 管理中';
+      $('btn-admin').classList.add('on');
+      renderWall(); $('wall-panel').classList.remove('hidden');
+      toast('已进入管理模式，所有留言和回复都能删除');
+      break;
+    case 'admin_rejected':
+      adminMode = false; adminCode = '';
+      toast(m.reason || '口令不正确'); break;
     case 'emote': {
       const o = m.id === me.id ? me : others.get(m.id);
       if (o && o.scene === m.scene) { o.emote = m.kind; o.emoteAt = Date.now(); }
@@ -1583,6 +1676,8 @@ function validImage(u) {
 }
 let wallSort = 'new';                    // new 最新 / hot 热门
 const expandedNotes = new Set();         // 展开回复的留言 id
+let adminMode = false, adminCode = '';   // 管理留言模式（口令服务端校验后开启）
+const pendingLikes = new Map();          // 乐观更新待确认的点赞 key -> 原 likeBy（被拒回滚）
 function myLikeKey() { return me.name + '|' + me.cohort; }
 function fmtTime(at) {
   const d = new Date(at);
@@ -1597,8 +1692,41 @@ function likeBtn(noteId, replyId, item) {
   b.textContent = (liked ? '❤️ ' : '🤍 ') + (item.likes || (item.likeBy || []).length || 0);
   b.title = liked ? '取消点赞' : '点赞';
   b.onclick = () => {
-    if (!wsOpen) return toast('还没连上服务器，稍等一下');
-    send({ type: 'note_like', noteId, replyId: replyId || undefined });
+    if (!wsReady()) return toast('还没连上服务器，稍等一下');
+    const key = noteId + '/' + (replyId || 0);
+    if (pendingLikes.has(key)) return; // 已点待确认，防连点把赞取消回去
+    pendingLikes.set(key, [...(item.likeBy || [])]);
+    const meKey = myLikeKey();          // 乐观更新：立刻变红/计数，广播回来再对账
+    item.likeBy = Array.isArray(item.likeBy) ? item.likeBy : [];
+    const i = item.likeBy.indexOf(meKey);
+    if (i < 0) item.likeBy.push(meKey); else item.likeBy.splice(i, 1);
+    item.likes = item.likeBy.length;
+    renderWall();
+    if (!send({ type: 'note_like', noteId, replyId: replyId || undefined })) {
+      const prev = pendingLikes.get(key); pendingLikes.delete(key);
+      item.likeBy = prev; item.likes = prev.length; renderWall();
+      toast('还没连上服务器，稍等一下');
+    }
+  };
+  return b;
+}
+function isMine(item) { // 作者本人：名字+届别与当前玩家一致
+  return item.name === me.name && String(item.cohort) === String(me.cohort);
+}
+function deleteBtn(noteId, replyId, item) { // 本人或管理模式才显示删除按钮
+  if (!isMine(item) && !adminMode) return null;
+  const b = document.createElement('button');
+  b.className = 'delete-btn'; b.type = 'button'; b.textContent = '🗑 删除';
+  b.title = replyId ? '删除这条回复' : '删除这条留言';
+  b.onclick = () => {
+    if (!wsReady()) return toast('还没连上服务器，稍等一下');
+    const ok = confirm(replyId
+      ? '确定删除这条回复吗？删了就找不回来了。'
+      : '确定删除这条留言吗？下面的回复也会一起删掉，删了就找不回来了。');
+    if (!ok) return;
+    const msg = { type: 'note_delete', noteId, replyId: replyId || undefined };
+    if (adminMode) msg.code = adminCode;
+    if (!send(msg)) toast('还没连上服务器，稍等一下');
   };
   return b;
 }
@@ -1645,6 +1773,8 @@ function renderWall() {
       renderWall();
     };
     actions.appendChild(toggle);
+    const delNote = deleteBtn(n.id, null, n);
+    if (delNote) actions.appendChild(delNote);
     foot.appendChild(actions);
     d.appendChild(foot);
     if (open) {
@@ -1658,8 +1788,16 @@ function renderWall() {
         const rt = document.createElement('div'); rt.textContent = r.text; rd.appendChild(rt);
         const rf = document.createElement('div'); rf.className = 'reply-foot';
         const rm = document.createElement('div'); rm.className = 'meta';
-        rm.textContent = `${r.name} · ${r.cohort}届 · ${fmtTime(r.at)}`;
-        rf.appendChild(rm); rf.appendChild(likeBtn(n.id, r.id, r));
+        rm.textContent = `${r.name} · ${r.cohort}届 · ${fmtTime(r.at)}` +
+          (r.pending ? ' · 发送中…' : '');
+        rf.appendChild(rm);
+        if (!r.pending) {
+          const ra = document.createElement('div'); ra.className = 'note-actions';
+          ra.appendChild(likeBtn(n.id, r.id, r));
+          const delReply = deleteBtn(n.id, r.id, r);
+          if (delReply) ra.appendChild(delReply);
+          rf.appendChild(ra);
+        }
         rd.appendChild(rf); box.appendChild(rd);
       });
       if (near) {
@@ -1673,9 +1811,19 @@ function renderWall() {
         const doSend = () => {
           const v = inp.value.trim();
           if (!v) return toast('写点什么再回复');
-          if (!wsOpen) return toast('还没连上服务器，稍等一下');
-          send({ type: 'note_reply', noteId: n.id, text: v });
-          inp.value = '';
+          if (!wsReady()) return toast('还没连上服务器，稍等一下');
+          if ((n.replies || []).some(r => r.pending)) return toast('上一条还在发送中');
+          // 乐观上墙：先显示临时回复，广播回来换正式的；被拒回滚且草稿保留
+          n.replies = n.replies || [];
+          n.replies.push({ id: -Date.now(), noteId: n.id, name: me.name,
+            cohort: me.cohort, text: v, at: Date.now(), likeBy: [], likes: 0, pending: true });
+          expandedNotes.add(n.id);
+          renderWall();
+          if (!send({ type: 'note_reply', noteId: n.id, text: v })) {
+            n.replies = n.replies.filter(r => !r.pending);
+            renderWall();
+            toast('还没连上服务器，稍等一下');
+          }
         };
         btn.onclick = doSend;
         inp.addEventListener('keydown', e => {
@@ -1695,8 +1843,9 @@ function renderWall() {
   list.scrollTop = scrollTop;
   $('wall-send').disabled = !near;
   $('wall-img-btn').disabled = !near;
-  $('wall-hint').textContent = near ? '你就在留言墙边，可以贴留言、回复和点赞。'
-    : '走到大门旁的留言墙边，才能贴留言和回复（点赞不限位置）。';
+  $('wall-hint').textContent = adminMode ? '管理模式：所有留言和回复都能删除，点右上「管理中」退出。'
+    : near ? '你就在留言墙边，可以贴留言、回复和点赞，自己的留言可删除。'
+    : '走到大门旁的留言墙边，才能贴留言和回复（点赞、删自己的留言不限位置）。';
 }
 $('sort-new').onclick = () => { wallSort = 'new';
   $('sort-new').classList.add('on'); $('sort-hot').classList.remove('on'); renderWall(); };
@@ -1990,6 +2139,7 @@ $('btn-enter').onclick = () => {
   if (!/^\d{4}$/.test(cohort)) return toastEntry('届别填四位年份，如 2023');
   const first = !entered;
   me.name = name; me.cohort = cohort; me.gender = gender; me.hair = hair;
+  updateAuthorUi();
   $('entry').classList.add('hidden');
   $('hud').classList.remove('hidden');
   entered = true; setOnline();
@@ -2343,7 +2493,36 @@ $('announce-close').onclick = e => {
   if (curAnnounce) announceDismissedAt = curAnnounce.at;
   $('announce-bar').classList.add('hidden');
 };
+/* 发公告/管理留言入口只对作者本人显示，其他玩家界面完全隐藏（服务端口令校验保留） */
+function updateAuthorUi() {
+  const isAuthor = me.name === '谢承1';
+  $('btn-announce').classList.toggle('hidden', !isAuthor);
+  $('btn-admin').classList.toggle('hidden', !isAuthor);
+  if (!isAuthor) {
+    $('announce-panel').classList.add('hidden');
+    if (adminMode) { // 改名离开作者身份时退出管理模式
+      adminMode = false; adminCode = '';
+      $('btn-admin').textContent = '🛠 管理留言';
+      $('btn-admin').classList.remove('on');
+      renderWall();
+    }
+  }
+}
 $('btn-announce').onclick = () => $('announce-panel').classList.remove('hidden');
+$('btn-admin').onclick = () => { // 管理留言：输作者口令，服务端校验通过后所有留言出现删除按钮
+  if (adminMode) {
+    adminMode = false; adminCode = '';
+    $('btn-admin').textContent = '🛠 管理留言';
+    $('btn-admin').classList.remove('on');
+    renderWall(); toast('已退出管理模式');
+    return;
+  }
+  if (!wsOpen) return toast('还没连上服务器，稍等一下');
+  const code = prompt('输入作者口令，进入留言管理模式');
+  if (!code) return;
+  adminCode = code;
+  send({ type: 'admin_unlock', code });
+};
 $('announce-panel-close').onclick = () => $('announce-panel').classList.add('hidden');
 $('announce-publish').onclick = () => {
   if (!wsOpen) return toast('还没连上服务器，稍等一下');
