@@ -4,6 +4,21 @@
    世界边界 + 留言墙距离（建筑碰撞仍由前端执行）；其余协议与主版本一致，
    前端 public/ 原样复用，config.js 的 wsUrl 留空（同源）。 */
 const WALL = { cx: 1334, cy: 4106, radius: 210 };
+/* 打卡寻宝 6 点（与 public/map-data.js CHECKINS 同步快照） */
+const CHECKINS = [
+  { id:'gate', label:'学校大门', x:1595, y:4118, radius:170 },
+  { id:'stone', label:'主楼红字石墙', x:1595, y:3490, radius:170 },
+  { id:'statue', label:'陶行知雕像', x:1378, y:2560, radius:160 },
+  { id:'track', label:'操场', x:1479, y:783, radius:240 },
+  { id:'canteen', label:'食堂门口', x:602, y:2540, radius:160 },
+  { id:'library', label:'藏书室门口', x:1949, y:2546, radius:160 }
+];
+const CHECKIN_TITLE = '校园打卡达人';
+const ANNOUNCE_DEFAULT_HASH = '5b1a0c5a418db37fa8d7828b80b5a94e60921802a3753b198bd2704fd28cb47d';
+async function sha256Hex(t) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
 const SPAWN = { x: 1595, y: 4118 };
 const WORLD = { w: 3190, h: 4350 }; // 地图放大1.45倍后，与 public/map-data.js 一致
 const clean = (s, n) => String(s || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, n);
@@ -62,20 +77,60 @@ function interiorHits(scene, x, y, r) {
 }
 
 export class CampusRoom {
-  constructor(ctx) {
-    this.ctx = ctx;
+  constructor(ctx, env) {
+    this.ctx = ctx; this.env = env;
     this.players = new Map();   // ws -> player
     this.bySecret = new Map();  // secret -> id
     this.chat = [];
-    this.notes = null;
+    this.notes = null;   // [{id,name,cohort,text,at,image,replies:[{id,noteId,name,cohort,text,at}]}]
+    this.noteSeq = null; // {note, reply} 自增 id 计数（持久化，防重启后 id 重用）
     this.activities = new Map(); // zoneId -> 活动状态（同主版本协议）
     this.seatTaken = new Map();  // `${scene}/${seatId}` -> playerId（室内座位占用）
     this.weather = null; this.weatherAt = 0; // 深州真实天气缓存（Open-Meteo）
+    this.checkins = null;  // { '名字|届别': [spotId] }
+    this.announce = undefined; // 公告 {title,body,at} | null
   }
   async loadNotes() {
     if (this.notes) return this.notes;
     this.notes = (await this.ctx.storage.get('notes')) || [];
+    this.noteSeq = (await this.ctx.storage.get('noteSeq')) || { note: 0, reply: 0 };
+    let changed = false;
+    // 兼容旧留言：补 id 与 replies，并把计数抬到已有最大值之上
+    this.notes.forEach(n => {
+      if (!Number(n.id)) { n.id = ++this.noteSeq.note; changed = true; }
+      else if (n.id > this.noteSeq.note) this.noteSeq.note = n.id;
+      if (!Array.isArray(n.replies)) { n.replies = []; changed = true; }
+      if (!Array.isArray(n.likeBy)) { n.likeBy = []; changed = true; }
+      n.likes = n.likeBy.length;
+      n.replies.forEach(r => {
+        if (!Number(r.id)) { r.id = ++this.noteSeq.reply; changed = true; }
+        else if (r.id > this.noteSeq.reply) this.noteSeq.reply = r.id;
+        if (r.noteId !== n.id) r.noteId = n.id;
+        if (!Array.isArray(r.likeBy)) { r.likeBy = []; changed = true; }
+        r.likes = r.likeBy.length;
+      });
+    });
+    if (changed) await this.saveNotes();
     return this.notes;
+  }
+  async saveNotes() {
+    await this.ctx.storage.put('notes', this.notes);
+    await this.ctx.storage.put('noteSeq', this.noteSeq);
+  }
+  async loadCheckins() {
+    if (!this.checkins) this.checkins = (await this.ctx.storage.get('checkins')) || {};
+    return this.checkins;
+  }
+  async loadAnnounce() {
+    if (this.announce === undefined)
+      this.announce = (await this.ctx.storage.get('announce')) || null;
+    return this.announce;
+  }
+  async announceCodeOk(code) {
+    if (typeof code !== 'string' || !code) return false;
+    const want = this.env && this.env.ANNOUNCE_CODE
+      ? await sha256Hex(this.env.ANNOUNCE_CODE) : ANNOUNCE_DEFAULT_HASH;
+    return (await sha256Hex(code)) === want;
   }
   broadcast(obj, exceptWs) {
     const s = JSON.stringify(obj);
@@ -85,7 +140,7 @@ export class CampusRoom {
     return { id: p.id, name: p.name, cohort: p.cohort, gender: p.gender, hair: p.hair,
              x: Math.round(p.x), y: Math.round(p.y), dir: p.dir, moving: p.moving,
              activity: p.activity || null, scene: p.scene || 'outdoor',
-             pose: p.pose || null, seat: p.seat || null };
+             pose: p.pose || null, seat: p.seat || null, title: p.title || null };
   }
   actList() {
     return [...this.activities.values()].map(a => ({
@@ -208,18 +263,21 @@ export class CampusRoom {
         let id = m.secret && this.bySecret.get(m.secret);
         const secret = id ? m.secret : hex(24);
         if (!id) id = hex(8);
-        me = { id, secret, name, cohort,
+        const myCheckins = (((await this.loadCheckins())[name + '|' + cohort]) || []).slice();
+        me = { id, secret, name, cohort, checkins: myCheckins,
+          title: myCheckins.length >= CHECKINS.length ? CHECKIN_TITLE : null,
           gender: m.gender === 'female' ? 'female' : 'male',
           hair: /^[mf][1-4]$/.test(m.hair || '') ? m.hair : 'm1',
           x: SPAWN.x + (Math.random() * 60 - 30), y: SPAWN.y,
           dir: 'up', moving: false, activity: null,
           scene: 'outdoor', pose: null, seat: null, returnX: 0, returnY: 0,
-          lastPosAt: Date.now(), lastChatAt: 0, lastNoteAt: 0, lastDormTalkAt: 0, dormTalkIdx: 0 };
+          lastPosAt: Date.now(), lastChatAt: 0, lastNoteAt: 0, lastReplyAt: 0, lastLikeAt: 0, lastEmoteAt: 0, lastPmAt: 0, lastDormTalkAt: 0, dormTalkIdx: 0 };
         this.players.set(server, me); this.bySecret.set(secret, id);
         send({ type: 'welcome', id, secret, online: this.players.size, serverNow: Date.now(),
           players: [...this.players.values()].map(p => this.pub(p)),
           notes: (await this.loadNotes()).slice(-200), chat: this.chat,
-          activities: this.actList(), weather: this.weather });
+          activities: this.actList(), weather: this.weather,
+          announce: await this.loadAnnounce(), checkins: me.checkins, title: me.title });
         this.broadcast({ type: 'player_joined', player: this.pub(me), online: this.players.size }, server);
         this.ensureWeather(); // 过期则刷新并广播 weather
         return;
@@ -484,11 +542,115 @@ export class CampusRoom {
         if (Math.hypot(me.x - WALL.cx, me.y - WALL.cy) > WALL.radius)
           return send({ type: 'note_rejected', reason: '要走到大门旁的留言墙边才能留言' });
         me.lastNoteAt = Date.now();
-        const note = { name: me.name, cohort: me.cohort, text, at: Date.now(), image };
         const notes = await this.loadNotes();
+        const note = { id: ++this.noteSeq.note, name: me.name, cohort: me.cohort,
+          text, at: Date.now(), image, likeBy: [], likes: 0, replies: [] };
         notes.push(note); this.notes = notes.slice(-500);
-        await this.ctx.storage.put('notes', this.notes);
+        await this.saveNotes();
         this.broadcast({ type: 'note_added', note });
+      } else if (m.type === 'note_reply') {
+        // 回复留言：身份以连接为准，须站在留言墙边（同主版本协议）
+        const reject = reason => send({ type: 'note_reply_rejected', reason });
+        const noteId = Number(m.noteId);
+        if (!Number.isInteger(noteId) || noteId <= 0) return reject('这条留言不存在了');
+        if (typeof m.text !== 'string') return reject('回复不能为空');
+        const text = clean(m.text, 300);
+        if (!text) return reject('回复不能为空');
+        if ([...text].length > 100) return reject('回复太长啦，100字以内');
+        if (Date.now() - me.lastReplyAt < 3000) return reject('回复太频繁，稍等几秒');
+        if (me.scene !== 'outdoor') return reject('留言墙在大门旁，先出去再回复');
+        if (Math.hypot(me.x - WALL.cx, me.y - WALL.cy) > WALL.radius)
+          return reject('要走到大门旁的留言墙边才能回复');
+        const notes = await this.loadNotes();
+        const target = notes.find(n => n.id === noteId);
+        if (!target) return reject('这条留言不存在了');
+        me.lastReplyAt = Date.now();
+        const reply = { id: ++this.noteSeq.reply, noteId, name: me.name,
+          cohort: me.cohort, text, at: Date.now(), likeBy: [], likes: 0 };
+        target.replies = target.replies || [];
+        target.replies.push(reply);
+        if (target.replies.length > 200) target.replies = target.replies.slice(-200);
+        await this.saveNotes();
+        this.broadcast({ type: 'note_reply_added', noteId, reply });
+      } else if (m.type === 'note_like') {
+        const reject = reason => send({ type: 'note_like_rejected', reason });
+        const noteId = Number(m.noteId);
+        const replyId = m.replyId != null ? Number(m.replyId) : null;
+        if (!Number.isInteger(noteId) || noteId <= 0) return reject('这条留言不存在了');
+        if (replyId != null && (!Number.isInteger(replyId) || replyId <= 0)) return reject('这条回复不存在了');
+        if (Date.now() - me.lastLikeAt < 300) return reject('点太快啦');
+        const notes = await this.loadNotes();
+        const note = notes.find(n => n.id === noteId);
+        if (!note) return reject('这条留言不存在了');
+        const target = replyId ? (note.replies || []).find(r => r.id === replyId) : note;
+        if (!target) return reject('这条回复不存在了');
+        me.lastLikeAt = Date.now();
+        const key = me.name + '|' + me.cohort;
+        target.likeBy = Array.isArray(target.likeBy) ? target.likeBy : [];
+        const idx = target.likeBy.indexOf(key);
+        const liked = idx < 0;
+        if (liked) target.likeBy.push(key); else target.likeBy.splice(idx, 1);
+        target.likes = target.likeBy.length;
+        await this.saveNotes();
+        this.broadcast({ type: 'note_liked', noteId, replyId, likes: target.likes,
+          likeBy: target.likeBy, by: key, liked });
+      } else if (m.type === 'emote') {
+        if (!['wave', 'jump', 'heart', 'clap'].includes(m.kind)) return;
+        if (Date.now() - me.lastEmoteAt < 1200)
+          return send({ type: 'emote_rejected', reason: '动作太频繁，稍等一下' });
+        me.lastEmoteAt = Date.now();
+        const s2 = JSON.stringify({ type: 'emote', id: me.id, kind: m.kind,
+          scene: me.scene, at: Date.now() });
+        for (const [ws, o] of this.players)
+          if (o.scene === me.scene) { try { ws.send(s2); } catch (e) {} }
+      } else if (m.type === 'checkin') {
+        const reject = reason => send({ type: 'checkin_rejected', reason });
+        const spot = CHECKINS.find(c => c.id === String(m.spot || ''));
+        if (!spot) return reject('没有这个打卡点');
+        if (me.scene !== 'outdoor') return reject('打卡点在室外，先出去');
+        if (me.checkins.includes(spot.id)) return reject('这里已经打过卡啦');
+        if (Math.hypot(me.x - spot.x, me.y - spot.y) > spot.radius)
+          return reject('走近「' + spot.label + '」再打卡');
+        me.checkins.push(spot.id);
+        const all = await this.loadCheckins();
+        all[me.name + '|' + me.cohort] = me.checkins;
+        await this.ctx.storage.put('checkins', all);
+        const done = me.checkins.length >= CHECKINS.length;
+        const newTitle = done && !me.title;
+        if (done) me.title = CHECKIN_TITLE;
+        send({ type: 'checkin_done', spot: spot.id, label: spot.label,
+          checkins: me.checkins, total: CHECKINS.length, title: me.title });
+        if (newTitle) this.broadcast({ type: 'player_title', id: me.id, title: me.title });
+      } else if (m.type === 'pm') {
+        const reject = reason => send({ type: 'pm_rejected', reason });
+        const toEntry = [...this.players.entries()].find(([, o]) => o.id === String(m.toId || ''));
+        if (!toEntry || toEntry[1].id === me.id) return reject('对方不在线了');
+        if (typeof m.text !== 'string') return reject('消息不能为空');
+        const text = clean(m.text, 300);
+        if (!text) return reject('消息不能为空');
+        if ([...text].length > 120) return reject('太长啦，120字以内');
+        if (Date.now() - me.lastPmAt < 600) return reject('发太快啦，稍等一下');
+        me.lastPmAt = Date.now();
+        const at = Date.now();
+        try { toEntry[0].send(JSON.stringify({ type: 'pm', fromId: me.id,
+          fromName: me.name, fromCohort: me.cohort, text, at })); } catch (e) {}
+        send({ type: 'pm_sent', toId: toEntry[1].id, text, at });
+      } else if (m.type === 'announce_publish' || m.type === 'announce_clear') {
+        const reject = reason => send({ type: 'announce_rejected', reason });
+        if (!(await this.announceCodeOk(m.code))) return reject('口令不正确');
+        if (m.type === 'announce_clear') {
+          this.announce = null;
+          await this.ctx.storage.put('announce', null);
+          this.broadcast({ type: 'announce', announce: null });
+          return;
+        }
+        const title = clean(m.title, 60), body = clean(m.body, 500);
+        if (!title) return reject('公告标题不能为空');
+        if ([...title].length > 30) return reject('标题太长啦，30字以内');
+        if ([...body].length > 200) return reject('正文太长啦，200字以内');
+        this.announce = { title, body, at: Date.now() };
+        await this.ctx.storage.put('announce', this.announce);
+        this.broadcast({ type: 'announce', announce: this.announce });
       }
     });
     const leave = () => {

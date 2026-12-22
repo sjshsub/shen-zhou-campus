@@ -520,6 +520,11 @@ function drawLying(g, p, seat) {
   return { y: cy - 66, x: bx + bw / 2 };                     // 名字牌在床上方居中
 }
 function drawPlayer(g, p, isMe) {
+  const emoteAge = p.emoteAt ? Date.now() - p.emoteAt : 1e9;
+  const emoting = emoteAge < 1800 && p.pose !== 'lie';
+  const jumpY = emoting && p.emote === 'jump'
+    ? -Math.abs(Math.sin(emoteAge / 1800 * Math.PI * 2)) * 34 : 0;
+  if (jumpY) { g.save(); g.translate(0, jumpY); }
   if (p.pose !== 'lie') { // 躺床上不画地面影子
     g.fillStyle = 'rgba(0,0,0,.25)';
     g.beginPath(); g.ellipse(p.x, p.y + 3, 15, 6, 0, 0, 7); g.fill();
@@ -592,6 +597,43 @@ function drawPlayer(g, p, isMe) {
     g.fillStyle = '#26303a';
     shown.forEach((t, i) => g.fillText(t, bubX, bubY + 18 + i * 22));
   }
+  if (p.title) { // 打卡称号：名字牌上方金色小牌
+    g.font = 'bold 15px "PingFang SC","Microsoft YaHei",sans-serif';
+    const tw = g.measureText('🏆 ' + p.title).width + 16;
+    g.fillStyle = 'rgba(184,134,11,.94)';
+    roundRect(g, tagX - tw / 2, tagY - 30, tw, 25, 8); g.fill();
+    g.fillStyle = '#fff8e1'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('🏆 ' + p.title, tagX, tagY - 17);
+  }
+  if (emoting) { // 动作表情：头顶大表情 + 挥手手臂 / 比心爱心飘
+    const k = emoteAge / 1800;
+    const bob = Math.sin(k * Math.PI) * 10;
+    g.font = (34 + Math.sin(k * Math.PI) * 10) + 'px sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(EMOTE_ICON[p.emote] || '👋', p.x + 34, p.y - 96 - bob);
+    if (p.emote === 'wave') {
+      const wa = Math.sin(emoteAge / 90) * .7;
+      g.strokeStyle = '#f2c79b'; g.lineWidth = 6; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(p.x + 12, p.y - 30);
+      g.lineTo(p.x + 12 + Math.sin(wa) * 22, p.y - 58 - Math.cos(wa) * 8); g.stroke();
+    }
+    if (p.emote === 'heart') {
+      g.font = '20px sans-serif';
+      for (let i = 0; i < 3; i++) {
+        const hx = p.x - 24 + i * 24, hy = p.y - 78 - ((emoteAge / 14 + i * 22) % 44);
+        g.globalAlpha = Math.max(0, 1 - ((emoteAge / 14 + i * 22) % 44) / 44);
+        g.fillText('❤️', hx, hy);
+      }
+      g.globalAlpha = 1;
+    }
+    if (p.emote === 'clap') {
+      g.strokeStyle = '#f2c79b'; g.lineWidth = 6; g.lineCap = 'round';
+      const gap = 8 + Math.abs(Math.sin(emoteAge / 70)) * 14;
+      g.beginPath(); g.moveTo(p.x - gap, p.y - 34); g.lineTo(p.x - gap + 4, p.y - 52); g.stroke();
+      g.beginPath(); g.moveTo(p.x + gap, p.y - 34); g.lineTo(p.x + gap - 4, p.y - 52); g.stroke();
+    }
+  }
+  if (jumpY) g.restore();
 }
 
 
@@ -635,7 +677,7 @@ function drawNPC(g, n, now) {
   g.fillText(n.name, n.x, n.y - 70);
   const lines = n.lines || [];
   if (lines.length) {
-    const line = lines[Math.floor(now / 4200 + n.x) % lines.length];
+    const line = lines[Math.floor(now / (n.role === 'teacher' && window.__inClass ? 2300 : 4200) + n.x) % lines.length];
     g.font = '16px "PingFang SC","Microsoft YaHei",sans-serif';
     const bw = g.measureText(line).width + 22;
     g.fillStyle = 'rgba(255,255,255,.96)';
@@ -1367,6 +1409,8 @@ function onMsg(m) {
       others.clear();
       (m.players || []).forEach(p => { if (p.id !== me.id) others.set(p.id, { ...p, tx: p.x, ty: p.y }); });
       notes = m.notes || []; onlineCount = m.online || others.size + 1;
+      myCheckins = new Set(m.checkins || []); me.title = m.title || null;
+      applyAnnounce(m.announce || null, false); updateCheckinProgress();
       activities = m.activities || [];
       applyWeather(m.weather);
       if (m.serverNow) serverOffset = m.serverNow - Date.now();
@@ -1432,6 +1476,53 @@ function onMsg(m) {
       notes.push(m.note); renderWall(); toast('留言已贴上墙，所有人都能看到'); break;
     case 'note_rejected':
       toast(m.reason || '留言失败'); break;
+    case 'note_reply_added': {
+      const n = notes.find(x => x.id === m.noteId);
+      if (n) { n.replies = n.replies || [];
+        if (!n.replies.some(r => r.id === m.reply.id)) n.replies.push(m.reply); }
+      renderWall();
+      if ($('wall-panel').classList.contains('hidden')) toast('💬 留言墙有新回复');
+      break; }
+    case 'note_reply_rejected':
+      toast(m.reason || '回复失败'); break;
+    case 'note_liked': {
+      const n = notes.find(x => x.id === m.noteId);
+      const t = n && (m.replyId ? (n.replies || []).find(r => r.id === m.replyId) : n);
+      if (t) { t.likes = m.likes; t.likeBy = m.likeBy || []; }
+      renderWall(); break; }
+    case 'note_like_rejected':
+      toast(m.reason || '点赞失败'); break;
+    case 'emote': {
+      const o = m.id === me.id ? me : others.get(m.id);
+      if (o && o.scene === m.scene) { o.emote = m.kind; o.emoteAt = Date.now(); }
+      break; }
+    case 'emote_rejected':
+      toast(m.reason || '动作太频繁'); break;
+    case 'checkin_done':
+      myCheckins = new Set(m.checkins || []); me.title = m.title || me.title;
+      updateCheckinProgress();
+      toast(m.title && myCheckins.size >= m.total
+        ? '🏆 集齐啦！解锁称号「' + m.title + '」'
+        : '📍 「' + m.label + '」打卡成功（' + myCheckins.size + '/' + m.total + '）');
+      break;
+    case 'checkin_rejected':
+      toast(m.reason || '打卡失败'); break;
+    case 'player_title': {
+      const o = m.id === me.id ? me : others.get(m.id);
+      if (o) o.title = m.title;
+      break; }
+    case 'pm':
+      receivePm(m); break;
+    case 'pm_sent':
+      confirmPm(m); break;
+    case 'pm_rejected':
+      toast(m.reason || '私聊发送失败'); break;
+    case 'announce':
+      applyAnnounce(m.announce || null, true);
+      toast(m.announce ? '📢 新公告：' + m.announce.title : '公告已撤下');
+      break;
+    case 'announce_rejected':
+      toast(m.reason || '公告发布失败'); break;
     case 'weather':
       applyWeather(m.weather);
       if (m.serverNow) serverOffset = m.serverNow - Date.now();
@@ -1490,10 +1581,46 @@ function validImage(u) {
   return typeof u === 'string' && u.length <= 300000 &&
     /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(u);
 }
+let wallSort = 'new';                    // new 最新 / hot 热门
+const expandedNotes = new Set();         // 展开回复的留言 id
+function myLikeKey() { return me.name + '|' + me.cohort; }
+function fmtTime(at) {
+  const d = new Date(at);
+  return d.toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' }) + ' ' +
+    d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
+}
+function likeBtn(noteId, replyId, item) {
+  const b = document.createElement('button');
+  const liked = (item.likeBy || []).includes(myLikeKey());
+  b.className = 'like-btn' + (liked ? ' liked' : '');
+  b.type = 'button';
+  b.textContent = (liked ? '❤️ ' : '🤍 ') + (item.likes || (item.likeBy || []).length || 0);
+  b.title = liked ? '取消点赞' : '点赞';
+  b.onclick = () => {
+    if (!wsOpen) return toast('还没连上服务器，稍等一下');
+    send({ type: 'note_like', noteId, replyId: replyId || undefined });
+  };
+  return b;
+}
 function renderWall() {
   const list = $('wall-list');
+  // 重渲染前保留回复输入草稿/焦点/滚动位置（实时广播不打断打字）
+  const drafts = {}, scrollTop = list.scrollTop;
+  let focusNote = null;
+  list.querySelectorAll('.reply-input').forEach(inp => {
+    if (inp.value) drafts[inp.dataset.note] = inp.value;
+    if (document.activeElement === inp) focusNote = inp.dataset.note;
+  });
+  const fest = currentFestival();
+  const card = document.querySelector('.wall-card');
+  if (card) card.classList.toggle('festival', !!fest);
+  $('wall-title').textContent = fest ? fest.icon + ' ' + fest.name + ' · 大门留言墙' : '大门留言墙';
   list.innerHTML = notes.length ? '' : '<div class="note">墙上还空着，来贴第一条吧。</div>';
-  [...notes].reverse().forEach(n => {
+  const sorted = [...notes].sort((a, b) => wallSort === 'hot'
+    ? ((b.likes || 0) + (b.replies || []).length) - ((a.likes || 0) + (a.replies || []).length) || b.at - a.at
+    : b.at - a.at);
+  const near = nearWall();
+  sorted.forEach(n => {
     const d = document.createElement('div'); d.className = 'note';
     if (n.text) { const t = document.createElement('div'); t.textContent = n.text; d.appendChild(t); }
     if (validImage(n.image)) {
@@ -1502,17 +1629,79 @@ function renderWall() {
       img.onclick = () => { $('img-lightbox-img').src = n.image; $('img-lightbox').classList.remove('hidden'); };
       d.appendChild(img);
     }
-    const date = new Date(n.at).toLocaleDateString('zh-CN');
+    const foot = document.createElement('div'); foot.className = 'note-foot';
     const meta = document.createElement('div'); meta.className = 'meta';
-    meta.textContent = `${n.name} · ${n.cohort}届 · ${date}`;
-    d.appendChild(meta);
+    meta.textContent = `${n.name} · ${n.cohort}届 · ${fmtTime(n.at)}`;
+    foot.appendChild(meta);
+    const actions = document.createElement('div'); actions.className = 'note-actions';
+    actions.appendChild(likeBtn(n.id, null, n));
+    const replies = n.replies || [];
+    const toggle = document.createElement('button');
+    toggle.className = 'reply-toggle'; toggle.type = 'button';
+    const open = expandedNotes.has(n.id);
+    toggle.textContent = '💬 ' + (replies.length ? replies.length + '条回复' : '回复') + (open ? ' ▾' : ' ▸');
+    toggle.onclick = () => {
+      if (expandedNotes.has(n.id)) expandedNotes.delete(n.id); else expandedNotes.add(n.id);
+      renderWall();
+    };
+    actions.appendChild(toggle);
+    foot.appendChild(actions);
+    d.appendChild(foot);
+    if (open) {
+      const box = document.createElement('div'); box.className = 'replies';
+      if (!replies.length) {
+        const e = document.createElement('div'); e.className = 'reply-empty';
+        e.textContent = '还没有回复，来抢沙发。'; box.appendChild(e);
+      }
+      replies.forEach(r => {
+        const rd = document.createElement('div'); rd.className = 'reply';
+        const rt = document.createElement('div'); rt.textContent = r.text; rd.appendChild(rt);
+        const rf = document.createElement('div'); rf.className = 'reply-foot';
+        const rm = document.createElement('div'); rm.className = 'meta';
+        rm.textContent = `${r.name} · ${r.cohort}届 · ${fmtTime(r.at)}`;
+        rf.appendChild(rm); rf.appendChild(likeBtn(n.id, r.id, r));
+        rd.appendChild(rf); box.appendChild(rd);
+      });
+      if (near) {
+        const form = document.createElement('div'); form.className = 'reply-form';
+        const inp = document.createElement('input');
+        inp.className = 'reply-input'; inp.maxLength = 100; inp.dataset.note = n.id;
+        inp.placeholder = '回复 ' + n.name + '…（100字内）'; inp.autocomplete = 'off';
+        if (drafts[n.id]) inp.value = drafts[n.id];
+        const btn = document.createElement('button');
+        btn.className = 'reply-send'; btn.type = 'button'; btn.textContent = '回复';
+        const doSend = () => {
+          const v = inp.value.trim();
+          if (!v) return toast('写点什么再回复');
+          if (!wsOpen) return toast('还没连上服务器，稍等一下');
+          send({ type: 'note_reply', noteId: n.id, text: v });
+          inp.value = '';
+        };
+        btn.onclick = doSend;
+        inp.addEventListener('keydown', e => {
+          if (e.key === 'Enter' && !e.isComposing) doSend();
+        });
+        form.appendChild(inp); form.appendChild(btn); box.appendChild(form);
+        if (String(focusNote) === String(n.id))
+          setTimeout(() => { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }, 0);
+      } else {
+        const hint = document.createElement('div'); hint.className = 'reply-hint';
+        hint.textContent = '走到大门旁的留言墙边，才能回复。'; box.appendChild(hint);
+      }
+      d.appendChild(box);
+    }
     list.appendChild(d);
   });
-  const near = nearWall();
+  list.scrollTop = scrollTop;
   $('wall-send').disabled = !near;
   $('wall-img-btn').disabled = !near;
-  $('wall-hint').textContent = near ? '你就在留言墙边，可以贴留言。' : '走到大门旁的留言墙边，才能贴留言。';
+  $('wall-hint').textContent = near ? '你就在留言墙边，可以贴留言、回复和点赞。'
+    : '走到大门旁的留言墙边，才能贴留言和回复（点赞不限位置）。';
 }
+$('sort-new').onclick = () => { wallSort = 'new';
+  $('sort-new').classList.add('on'); $('sort-hot').classList.remove('on'); renderWall(); };
+$('sort-hot').onclick = () => { wallSort = 'hot';
+  $('sort-hot').classList.add('on'); $('sort-new').classList.remove('on'); renderWall(); };
 $('btn-wall').onclick = () => { renderWall(); $('wall-panel').classList.remove('hidden'); };
 $('btn-note').onclick = () => { renderWall(); $('wall-panel').classList.remove('hidden'); setTimeout(() => $('wall-input').focus(), 60); };
 $('wall-close').onclick = () => $('wall-panel').classList.add('hidden');
@@ -1905,6 +2094,8 @@ function frame(now) {
     $('btn-note').classList.toggle('hidden', !nearWall());
     updateActivityUI(now);
     updateSceneUI(now);
+    updateCheckinUI(now);
+    updateScheduleUI(now);
   }
   // 其他玩家：活动中用动画姿态，否则插值平滑
   others.forEach(o => {
@@ -1933,6 +2124,7 @@ function frame(now) {
     y: Math.max(0, Math.min(worldH - VH / zoom, me.y - VH / zoom / 2)) };
   if (VW / zoom >= worldW) cam.x = (worldW - VW / zoom) / 2;
   if (VH / zoom >= worldH) cam.y = (worldH - VH / zoom) / 2;
+  lastCam = cam;
   // 昼夜阶段（深州真实日出日落）：先算好，建筑窗户亮灯/室内窗色要用
   const wxNow = wxPhase(shanghaiMin(), weather && weather.sunriseMin, weather && weather.sunsetMin);
   curDark = wxNow.darkness; curPhase = wxNow.phase;
@@ -1946,6 +2138,7 @@ function frame(now) {
     drawInterior(ctx, layout, inPlayers, now);
   } else {
     drawGround(ctx, cam);
+    drawFestival(ctx); // 节日彩旗横幅（非节日自动跳过）
     const drawables = [...M.BUILDINGS].sort((a, b) => (a.y + a.h) - (b.y + b.h));
     drawables.forEach(b => drawBuilding(ctx, b));
     drawGate(ctx);
@@ -1992,3 +2185,337 @@ requestAnimationFrame(frame);
   }, 3050);
   setTimeout(dismiss, 3050 + 2800);
 })();
+
+/* ---------- 动作表情 / 打卡 / 私聊 / 公告 / 课表铃声 / 节日 / 拍照 ---------- */
+let myCheckins = new Set();
+const EMOTE_ICON = { wave: '👋', jump: '🦘', heart: '❤️', clap: '👏' };
+document.querySelectorAll('#emote-bar button').forEach(b => {
+  b.onclick = () => {
+    if (!wsOpen) return toast('还没连上服务器，稍等一下');
+    send({ type: 'emote', kind: b.dataset.emote });
+  };
+});
+function updateCheckinProgress() {
+  const el = $('checkin-progress');
+  if (!el) return;
+  el.textContent = me.title ? '🏆 ' + me.title + '（打卡 ' + myCheckins.size + '/' + M.CHECKINS.length + '）'
+    : myCheckins.size ? '📍 打卡 ' + myCheckins.size + '/' + M.CHECKINS.length + '，集齐解锁称号' : '';
+}
+function nearestCheckin() {
+  if (!entered || me.scene !== 'outdoor') return null;
+  return M.CHECKINS.find(c => !myCheckins.has(c.id) &&
+    Math.hypot(me.x - c.x, me.y - c.y) <= c.radius) || null;
+}
+let lastCheckinUiAt = 0;
+function updateCheckinUI(now) {
+  if (now - lastCheckinUiAt < 250) return;
+  lastCheckinUiAt = now;
+  const c = nearestCheckin();
+  const btn = $('btn-checkin');
+  btn.classList.toggle('hidden', !c);
+  if (c) btn.textContent = '📍 打卡 · ' + c.label + '（' + myCheckins.size + '/' + M.CHECKINS.length + '）';
+}
+$('btn-checkin').onclick = () => {
+  const c = nearestCheckin();
+  if (!c) return;
+  if (!wsOpen) return toast('还没连上服务器，稍等一下');
+  send({ type: 'checkin', spot: c.id });
+};
+
+/* 私聊：在线列表点名字 / 点附近玩家名字发起，只有两人可见 */
+const pmThreads = new Map(); // peerId -> {name, cohort, msgs:[{mine,text,at}], unread}
+let pmPeer = null;
+function pmThread(id, name, cohort) {
+  if (!pmThreads.has(id)) pmThreads.set(id, { name, cohort, msgs: [], unread: 0 });
+  const t = pmThreads.get(id);
+  if (name) { t.name = name; t.cohort = cohort; }
+  return t;
+}
+function updatePmBadge() {
+  let n = 0; pmThreads.forEach(t => { n += t.unread; });
+  $('btn-online').innerHTML = '👥 在线' + (n ? '<span class="badge">' + n + '</span>' : '');
+}
+function renderOnline() {
+  const list = $('online-list'); list.innerHTML = '';
+  const where = p => !p.scene || p.scene === 'outdoor' ? '室外'
+    : ((M.entranceById(p.scene) || {}).label || '室内');
+  const mk = (p, isMe) => {
+    const b = document.createElement('button');
+    b.className = 'online-item'; b.type = 'button';
+    const t = pmThreads.get(p.id);
+    b.innerHTML = '<span>' + esc(p.name) + ' · ' + esc(p.cohort) + '届' +
+      (p.title ? ' 🏆' : '') + (isMe ? '（我）' : '') +
+      (t && t.unread ? '<span class="unread">' + t.unread + '</span>' : '') +
+      '</span><span class="where">' + where(p) + (isMe ? '' : ' · 私聊') + '</span>';
+    if (!isMe) b.onclick = () => openPm(p.id, p.name, p.cohort);
+    list.appendChild(b);
+  };
+  mk(me, true);
+  [...others.values()].sort((a, b) => a.name.localeCompare(b.name, 'zh')).forEach(p => mk(p, false));
+  if (!others.size) {
+    const d = document.createElement('div'); d.className = 'reply-empty';
+    d.textContent = '现在只有你一个人，喊同学一起来吧。'; list.appendChild(d);
+  }
+}
+function openPm(id, name, cohort) {
+  pmPeer = id;
+  const t = pmThread(id, name, cohort);
+  t.unread = 0; updatePmBadge();
+  $('pm-title').textContent = '💬 ' + t.name + ' · ' + t.cohort + '届（私聊）';
+  $('online-panel').classList.add('hidden');
+  $('pm-panel').classList.remove('hidden');
+  renderPm();
+  setTimeout(() => $('pm-input').focus(), 60);
+}
+function renderPm() {
+  const list = $('pm-list'); list.innerHTML = '';
+  const t = pmPeer && pmThreads.get(pmPeer);
+  if (!t || !t.msgs.length) {
+    const d = document.createElement('div'); d.className = 'reply-empty';
+    d.textContent = '打个招呼吧，只有你们俩能看到。'; list.appendChild(d);
+  } else t.msgs.forEach(m => {
+    const d = document.createElement('div');
+    d.className = 'pm-msg' + (m.mine ? ' mine' : '');
+    d.innerHTML = esc(m.text) + '<div class="pm-meta">' + fmtTime(m.at) + '</div>';
+    list.appendChild(d);
+  });
+  list.scrollTop = list.scrollHeight;
+}
+function receivePm(m) {
+  const t = pmThread(m.fromId, m.fromName, m.fromCohort);
+  t.msgs.push({ mine: false, text: m.text, at: m.at });
+  if (pmPeer === m.fromId && !$('pm-panel').classList.contains('hidden')) renderPm();
+  else { t.unread++; updatePmBadge(); toast('💬 ' + m.fromName + ' 给你发了私聊'); }
+  if (!$('online-panel').classList.contains('hidden')) renderOnline();
+}
+function confirmPm(m) {
+  const peer = others.get(m.toId);
+  const t = pmThread(m.toId, peer && peer.name, peer && peer.cohort);
+  t.msgs.push({ mine: true, text: m.text, at: m.at });
+  if (pmPeer === m.toId) renderPm();
+}
+function sendPm() {
+  const v = $('pm-input').value.trim();
+  if (!v || !pmPeer) return;
+  if (!wsOpen) return toast('还没连上服务器，稍等一下');
+  send({ type: 'pm', toId: pmPeer, text: v });
+  $('pm-input').value = '';
+}
+$('pm-send').onclick = sendPm;
+$('pm-input').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) sendPm(); });
+$('pm-close').onclick = () => $('pm-panel').classList.add('hidden');
+$('btn-online').onclick = () => { renderOnline(); $('online-panel').classList.remove('hidden'); };
+$('online-close').onclick = () => $('online-panel').classList.add('hidden');
+// 点附近玩家（名字牌/人物）发起私聊
+let lastCam = null;
+canvas.addEventListener('click', e => {
+  if (!entered || !lastCam) return;
+  const wx = lastCam.x + e.clientX / lastCam.zoom;
+  const wy = lastCam.y + e.clientY / lastCam.zoom;
+  let best = null, bestD = 70;
+  others.forEach(o => {
+    if ((o.scene || 'outdoor') !== me.scene) return;
+    const d = Math.hypot(o.x - wx, (o.y - 40) - wy);
+    if (d < bestD) { bestD = d; best = o; }
+  });
+  if (best) openPm(best.id, best.name, best.cohort);
+});
+
+/* 公告：顶部公告条，点开展开正文，可关闭本次；发布需作者口令 */
+let curAnnounce = null, announceDismissedAt = 0;
+function applyAnnounce(a, isNew) {
+  curAnnounce = a;
+  const bar = $('announce-bar');
+  if (!a || (!isNew && a.at <= announceDismissedAt)) { bar.classList.add('hidden'); return; }
+  bar.classList.remove('hidden', 'open');
+  $('announce-text').textContent = '📢 ' + a.title + (a.body ? '（点开看）' : '');
+  bar.dataset.body = a.body || '';
+}
+$('announce-bar').onclick = e => {
+  if (e.target === $('announce-close')) return;
+  const bar = $('announce-bar');
+  const open = bar.classList.toggle('open');
+  $('announce-text').textContent = '📢 ' + curAnnounce.title +
+    (open && curAnnounce.body ? '：' + curAnnounce.body : curAnnounce.body ? '（点开看）' : '');
+};
+$('announce-close').onclick = e => {
+  e.stopPropagation();
+  if (curAnnounce) announceDismissedAt = curAnnounce.at;
+  $('announce-bar').classList.add('hidden');
+};
+$('btn-announce').onclick = () => $('announce-panel').classList.remove('hidden');
+$('announce-panel-close').onclick = () => $('announce-panel').classList.add('hidden');
+$('announce-publish').onclick = () => {
+  if (!wsOpen) return toast('还没连上服务器，稍等一下');
+  send({ type: 'announce_publish', code: $('announce-code').value,
+    title: $('announce-title').value.trim(), body: $('announce-body').value.trim() });
+  $('announce-panel').classList.add('hidden');
+};
+$('announce-clear').onclick = () => {
+  if (!wsOpen) return toast('还没连上服务器，稍等一下');
+  send({ type: 'announce_clear', code: $('announce-code').value });
+  $('announce-panel').classList.add('hidden');
+};
+
+/* 课表作息（Asia/Shanghai 真实时间）+ WebAudio 合成铃声 */
+const SCHEDULE = [
+  [0, '熄灯休息'], [390, '早读'], [420, '早餐'], [450, '上午第一节'], [495, '课间'],
+  [505, '上午第二节'], [550, '大课间'], [580, '上午第三节'], [625, '课间'],
+  [635, '上午第四节'], [680, '课间'], [690, '上午第五节'], [735, '午休'],
+  [840, '下午第一节'], [885, '课间'], [895, '下午第二节'], [940, '课间'],
+  [950, '下午第三节'], [995, '课外活动'], [1050, '晚餐'], [1110, '晚自习第一节'],
+  [1200, '课间'], [1210, '晚自习第二节'], [1300, '洗漱'], [1320, '熄灯休息']
+];
+function currentPeriod(min) {
+  let cur = SCHEDULE[0];
+  for (const s of SCHEDULE) if (min >= s[0]) cur = s;
+  return { start: cur[0], name: cur[1],
+    inClass: /节|早读|晚自习/.test(cur[1]) && !/课间/.test(cur[1]) };
+}
+let curPeriodName = '', bellMuted = localStorage.getItem('campus_bell_muted') === '1';
+let audioCtx = null;
+function ensureAudio() { // 首次用户交互后才能出声
+  if (!audioCtx) { try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} }
+  if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+}
+window.addEventListener('pointerdown', ensureAudio);
+window.addEventListener('keydown', ensureAudio);
+function ringBell() {
+  if (bellMuted || !audioCtx) return;
+  const t0 = audioCtx.currentTime;
+  [880, 659.25, 880].forEach((f, i) => { // 叮-咚-叮 合成铃
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = 'sine'; o.frequency.value = f;
+    g.gain.setValueAtTime(0, t0 + i * .38);
+    g.gain.linearRampToValueAtTime(.16, t0 + i * .38 + .02);
+    g.gain.exponentialRampToValueAtTime(.0001, t0 + i * .38 + .55);
+    o.connect(g).connect(audioCtx.destination);
+    o.start(t0 + i * .38); o.stop(t0 + i * .38 + .6);
+  });
+}
+function updateBellBtn() { $('btn-bell').textContent = bellMuted ? '🔕' : '🔔'; }
+$('btn-bell').onclick = () => {
+  bellMuted = !bellMuted;
+  localStorage.setItem('campus_bell_muted', bellMuted ? '1' : '0');
+  updateBellBtn();
+  toast(bellMuted ? '铃声已静音' : '铃声已开启');
+  if (!bellMuted) { ensureAudio(); ringBell(); }
+};
+updateBellBtn();
+let lastScheduleUiAt = 0;
+function updateScheduleUI(now) {
+  if (now - lastScheduleUiAt < 1000) return;
+  lastScheduleUiAt = now;
+  const min = shanghaiMin();
+  const p = currentPeriod(min);
+  const hh = String(Math.floor(min / 60)).padStart(2, '0');
+  const mm = String(Math.floor(min % 60)).padStart(2, '0');
+  $('schedule').textContent = '🔔 ' + hh + ':' + mm + ' · ' + p.name;
+  if (curPeriodName && p.name !== curPeriodName && entered) {
+    ringBell();
+    toast('🔔 ' + p.name + '时间到');
+  }
+  curPeriodName = p.name;
+  window.__inClass = p.inClass;
+}
+
+/* 节日活动：当天彩旗横幅 + 留言墙主题 */
+const CNY = { 2025: '01-29', 2026: '02-17', 2027: '02-06', 2028: '01-26', 2029: '02-13', 2030: '02-03' };
+function shanghaiDate() {
+  const d = new Date(serverNow() + 8 * 3600 * 1000);
+  return { y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, day: d.getUTCDate() };
+}
+function currentFestival() {
+  const { y, m, day } = shanghaiDate();
+  if (m === 1 && day === 1) return { name: '元旦快乐', icon: '🎉', banner: '🎉 元旦快乐 · 新年新气象 🎉' };
+  if (m === 9 && day === 10) return { name: '教师节快乐', icon: '💐', banner: '💐 教师节快乐 · 感恩老师 💐' };
+  if (m === 10 && day >= 1 && day <= 7) return { name: '国庆快乐', icon: '🇨🇳', banner: '🇨🇳 国庆快乐 · 祖国万岁 🇨🇳' };
+  const cny = CNY[y];
+  if (cny) {
+    const [cm, cd] = cny.split('-').map(Number);
+    const diff = (Date.UTC(y, m - 1, day) - Date.UTC(y, cm - 1, cd)) / 86400000;
+    if (diff >= -1 && diff <= 6) return { name: '春节快乐', icon: '🧧', banner: '🧧 春节快乐 · 恭喜发财 🧧' };
+  }
+  return null;
+}
+function drawFestival(g) {
+  const fest = currentFestival();
+  if (!fest) return;
+  const P = v => Math.round(v * M.SCALE);
+  const colors = ['#e74c3c', '#f39c12', '#f1c40f', '#2ecc71', '#3498db', '#9b59b6'];
+  // 彩旗串：大门—主楼中轴大道两侧 + 主楼前广场横拉
+  const strings = [
+    [P(1100) - 300, P(2820), P(1100) + 300, P(2820)],
+    [P(1100) - 420, P(2560), P(1100) + 420, P(2560)],
+    [P(1100) - 520, P(2280), P(1100) + 520, P(2280)]
+  ];
+  strings.forEach(([x1, y1, x2, y2], si) => {
+    g.strokeStyle = 'rgba(60,40,20,.7)'; g.lineWidth = 2.4;
+    g.beginPath(); g.moveTo(x1, y1);
+    g.quadraticCurveTo((x1 + x2) / 2, y1 + 70, x2, y2); g.stroke();
+    const n = 18;
+    for (let i = 0; i <= n; i++) {
+      const t = i / n;
+      const x = (1 - t) * (1 - t) * x1 + 2 * (1 - t) * t * (x1 + x2) / 2 + t * t * x2;
+      const y = (1 - t) * (1 - t) * y1 + 2 * (1 - t) * t * (y1 + 70) + t * t * y2;
+      g.fillStyle = colors[(i + si * 2) % colors.length];
+      g.beginPath(); g.moveTo(x - 13, y); g.lineTo(x + 13, y); g.lineTo(x, y + 30);
+      g.closePath(); g.fill();
+    }
+  });
+  // 横幅：主楼前
+  const bx = P(1100), by = P(2280) - 86;
+  g.fillStyle = '#c0392b';
+  roundRect(g, bx - 430, by - 34, 860, 68, 12); g.fill();
+  g.strokeStyle = '#f1c40f'; g.lineWidth = 4; roundRect(g, bx - 430, by - 34, 860, 68, 12); g.stroke();
+  g.fillStyle = '#fff8e1'; g.font = 'bold 40px "PingFang SC","Microsoft YaHei",sans-serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(fest.banner, bx, by + 2);
+}
+
+/* 拍照模式：当前画面 + 水印 + 地点时间，下载/长按保存 */
+function photoLocation() {
+  if (me.scene !== 'outdoor') {
+    const ent = M.entranceById(me.scene);
+    return ent ? ent.label + '室内' : '室内';
+  }
+  let best = '校园里', bestD = 1e9;
+  M.CHECKINS.forEach(c => {
+    const d = Math.hypot(me.x - c.x, me.y - c.y);
+    if (d < bestD) { bestD = d; best = c.label; }
+  });
+  M.BUILDINGS.forEach(b => {
+    if (!b.label) return;
+    const d = Math.hypot(me.x - (b.x + b.w / 2), me.y - (b.y + b.h / 2));
+    if (d < bestD) { bestD = d; best = b.label + '旁'; }
+  });
+  return best;
+}
+$('btn-photo').onclick = () => {
+  const out = document.createElement('canvas');
+  out.width = canvas.width; out.height = canvas.height;
+  const g = out.getContext('2d');
+  g.drawImage(canvas, 0, 0);
+  const barH = Math.round(64 * DPR);
+  g.fillStyle = 'rgba(10,25,45,.82)';
+  g.fillRect(0, out.height - barH, out.width, barH);
+  const { y, m, day } = shanghaiDate();
+  const min = shanghaiMin();
+  const time = y + '-' + String(m).padStart(2, '0') + '-' + String(day).padStart(2, '0') +
+    ' ' + String(Math.floor(min / 60)).padStart(2, '0') + ':' + String(Math.floor(min % 60)).padStart(2, '0');
+  g.fillStyle = '#fff'; g.textBaseline = 'middle';
+  g.font = 'bold ' + Math.round(21 * DPR) + 'px "PingFang SC","Microsoft YaHei",sans-serif';
+  g.textAlign = 'left';
+  g.fillText('谢承1 · 抖音 Xcheng1312', 18 * DPR, out.height - barH / 2);
+  g.textAlign = 'right';
+  g.font = Math.round(19 * DPR) + 'px "PingFang SC","Microsoft YaHei",sans-serif';
+  g.fillText('深州长江中学 · ' + photoLocation() + ' · ' + time, out.width - 18 * DPR, out.height - barH / 2);
+  const url = out.toDataURL('image/png');
+  $('photo-img').src = url;
+  $('photo-download').href = url;
+  $('photo-modal').classList.remove('hidden');
+};
+$('photo-close').onclick = () => $('photo-modal').classList.add('hidden');
+$('photo-modal').addEventListener('click', e => {
+  if (e.target === $('photo-modal')) $('photo-modal').classList.add('hidden');
+});

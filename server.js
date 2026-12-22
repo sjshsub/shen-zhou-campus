@@ -14,8 +14,12 @@ const PORT = process.env.PORT || 3000;
 const PUBLIC = __dirname;
 const DATA_FILE = process.env.NOTES_FILE || path.join(__dirname, 'notes.json');
 
-/* ---------- 留言存储 ---------- */
+/* ---------- 留言存储（留言 + 回复） ----------
+   留言 {id,name,cohort,text,at,image,replies:[{id,noteId,name,cohort,text,at}]}
+   Turso：notes / replies 两张表；本地 JSON：{notes,replies,nextNoteId,nextReplyId}
+   （兼容旧版纯数组 notes.json，读到时自动迁移并给旧留言补 id）。 */
 let turso = null;
+let localStore = null; // 本地 JSON 模式的内存副本
 async function initStore() {
   if (process.env.TURSO_DATABASE_URL && process.env.TURSO_AUTH_TOKEN) {
     const { createClient } = require('@libsql/client');
@@ -24,32 +28,179 @@ async function initStore() {
       id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, cohort TEXT, text TEXT, at INTEGER, image TEXT)`);
     // 线上库可能已按旧结构（无 image 列）创建，容错迁移
     try { await turso.execute('ALTER TABLE notes ADD COLUMN image TEXT'); } catch (e) {}
+    await turso.execute(`CREATE TABLE IF NOT EXISTS replies (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, note_id INTEGER, name TEXT, cohort TEXT, text TEXT, at INTEGER)`);
+    await turso.execute('CREATE INDEX IF NOT EXISTS idx_replies_note ON replies(note_id)');
+    // 点赞：一人一赞，likeBy 存「名字|届别」数组 JSON
+    try { await turso.execute("ALTER TABLE notes ADD COLUMN likes TEXT DEFAULT '[]'"); } catch (e) {}
+    try { await turso.execute("ALTER TABLE replies ADD COLUMN likes TEXT DEFAULT '[]'"); } catch (e) {}
+    await turso.execute(`CREATE TABLE IF NOT EXISTS checkins (
+      k TEXT PRIMARY KEY, spots TEXT, updated INTEGER)`);
+    await turso.execute(`CREATE TABLE IF NOT EXISTS announce (
+      id INTEGER PRIMARY KEY, title TEXT, body TEXT, at INTEGER)`);
     console.log('[store] Turso 已连接');
   } else {
     console.log('[store] 未配置 Turso，使用本地 JSON 文件:', DATA_FILE);
   }
 }
+function readLocalStore() {
+  if (localStore) return localStore;
+  let raw = null;
+  try { raw = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); } catch (e) {}
+  if (Array.isArray(raw)) raw = { notes: raw, replies: [] }; // 旧版格式迁移
+  if (!raw || typeof raw !== 'object') raw = { notes: [], replies: [] };
+  raw.notes = Array.isArray(raw.notes) ? raw.notes : [];
+  raw.replies = Array.isArray(raw.replies) ? raw.replies : [];
+  raw.checkins = raw.checkins && typeof raw.checkins === 'object' ? raw.checkins : {};
+  raw.announce = raw.announce || null;
+  let maxNote = 0, maxReply = 0;
+  raw.notes.forEach(n => { if (Number(n.id) > maxNote) maxNote = Number(n.id); });
+  raw.notes.forEach(n => { if (!Number(n.id)) n.id = ++maxNote; }); // 旧留言补 id
+  raw.replies.forEach(r => { if (Number(r.id) > maxReply) maxReply = Number(r.id); });
+  raw.replies.forEach(r => { if (!Number(r.id)) r.id = ++maxReply; });
+  raw.nextNoteId = Math.max(Number(raw.nextNoteId) || 0, maxNote + 1);
+  raw.nextReplyId = Math.max(Number(raw.nextReplyId) || 0, maxReply + 1);
+  localStore = raw;
+  return localStore;
+}
+function writeLocalStore() {
+  const st = readLocalStore();
+  st.notes = st.notes.slice(-500);
+  const keep = new Set(st.notes.map(n => n.id));
+  st.replies = st.replies.filter(r => keep.has(r.noteId)).slice(-5000);
+  fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
+  fs.writeFileSync(DATA_FILE, JSON.stringify(st, null, 2));
+}
+function attachReplies(notes, replies) { // 把回复挂到留言上（每条最多回最近200条回复）
+  const byNote = new Map(notes.map(n => [n.id, []]));
+  replies.forEach(r => { const a = byNote.get(r.noteId); if (a) a.push(r); });
+  notes.forEach(n => { n.replies = (byNote.get(n.id) || []).slice(-200); });
+  return notes;
+}
 async function loadNotes() {
   if (turso) {
-    // 只回最近200条（带图片时列表较大）
+    // 只回最近200条留言（带图片时列表较大）及其回复
     const rs = await turso.execute(
-      'SELECT name, cohort, text, at, image FROM notes ORDER BY id DESC LIMIT 200');
-    return rs.rows.reverse().map(r => ({ name: r.name, cohort: r.cohort, text: r.text,
-      at: Number(r.at), image: r.image || null }));
+      'SELECT id, name, cohort, text, at, image, likes FROM notes ORDER BY id DESC LIMIT 200');
+    const notes = rs.rows.reverse().map(r => ({ id: Number(r.id), name: r.name,
+      cohort: r.cohort, text: r.text, at: Number(r.at), image: r.image || null,
+      likeBy: parseLikes(r.likes), replies: [] }));
+    notes.forEach(n => { n.likes = n.likeBy.length; });
+    if (notes.length) {
+      const ids = notes.map(n => n.id).join(',');
+      const rr = await turso.execute(
+        `SELECT id, note_id, name, cohort, text, at, likes FROM replies
+         WHERE note_id IN (${ids}) ORDER BY id ASC`);
+      attachReplies(notes, rr.rows.map(r => { const likeBy = parseLikes(r.likes);
+        return { id: Number(r.id), noteId: Number(r.note_id), name: r.name,
+          cohort: r.cohort, text: r.text, at: Number(r.at), likeBy, likes: likeBy.length }; }));
+    }
+    return notes;
   }
-  try { return JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')).slice(-200); } catch (e) { return []; }
+  const st = readLocalStore();
+  const notes = st.notes.slice(-200).map(n => { const likeBy = Array.isArray(n.likeBy) ? n.likeBy : [];
+    return { ...n, likeBy, likes: likeBy.length, replies: [] }; });
+  return attachReplies(notes, st.replies.map(r => { const likeBy = Array.isArray(r.likeBy) ? r.likeBy : [];
+    return { ...r, likeBy, likes: likeBy.length }; }));
 }
-async function saveNote(note) {
+async function noteExists(noteId) { // 目标留言是否存在（不只看最近200条缓存）
+  if (notesCache.some(n => n.id === noteId)) return true;
   if (turso) {
-    await turso.execute({ sql: 'INSERT INTO notes (name, cohort, text, at, image) VALUES (?,?,?,?,?)',
+    const rs = await turso.execute({ sql: 'SELECT id FROM notes WHERE id = ?', args: [noteId] });
+    return rs.rows.length > 0;
+  }
+  return readLocalStore().notes.some(n => n.id === noteId);
+}
+async function saveNote(note) { // 写入并回填 note.id
+  if (turso) {
+    const rs = await turso.execute({ sql: 'INSERT INTO notes (name, cohort, text, at, image) VALUES (?,?,?,?,?)',
       args: [note.name, note.cohort, note.text, note.at, note.image || null] });
+    note.id = Number(rs.lastInsertRowid);
+    return note;
+  }
+  const st = readLocalStore();
+  note.id = st.nextNoteId++;
+  st.notes.push({ id: note.id, name: note.name, cohort: note.cohort,
+    text: note.text, at: note.at, image: note.image || null, likeBy: [] });
+  writeLocalStore();
+  return note;
+}
+async function saveReply(reply) { // 写入并回填 reply.id
+  if (turso) {
+    const rs = await turso.execute({ sql: 'INSERT INTO replies (note_id, name, cohort, text, at) VALUES (?,?,?,?,?)',
+      args: [reply.noteId, reply.name, reply.cohort, reply.text, reply.at] });
+    reply.id = Number(rs.lastInsertRowid);
+    return reply;
+  }
+  const st = readLocalStore();
+  reply.id = st.nextReplyId++;
+  st.replies.push({ ...reply });
+  writeLocalStore();
+  return reply;
+}
+
+function parseLikes(v) {
+  try { const a = JSON.parse(v || '[]'); return Array.isArray(a) ? a.filter(x => typeof x === 'string') : []; }
+  catch (e) { return []; }
+}
+async function saveLikes(noteId, replyId, likeBy) { // 点赞落盘
+  if (turso) {
+    if (replyId) await turso.execute({ sql: 'UPDATE replies SET likes = ? WHERE id = ?',
+      args: [JSON.stringify(likeBy), replyId] });
+    else await turso.execute({ sql: 'UPDATE notes SET likes = ? WHERE id = ?',
+      args: [JSON.stringify(likeBy), noteId] });
     return;
   }
-  let all = [];
-  try { all = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); } catch (e) {}
-  all.push(note);
-  fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
-  fs.writeFileSync(DATA_FILE, JSON.stringify(all.slice(-500), null, 2));
+  const st = readLocalStore();
+  const t = replyId ? st.replies.find(r => r.id === replyId) : st.notes.find(n => n.id === noteId);
+  if (t) t.likeBy = likeBy;
+  writeLocalStore();
+}
+/* 打卡进度：按「名字|届别」保存，集齐 6 点解锁称号 */
+const CHECKIN_TITLE = '校园打卡达人';
+let checkinStore = {};   // key -> [spotId]
+async function loadCheckins() {
+  if (turso) {
+    const rs = await turso.execute('SELECT k, spots FROM checkins');
+    checkinStore = {};
+    rs.rows.forEach(r => { try { checkinStore[r.k] = JSON.parse(r.spots || '[]'); } catch (e) {} });
+  } else checkinStore = readLocalStore().checkins || {};
+  return checkinStore;
+}
+async function saveCheckin(key, spots) {
+  checkinStore[key] = spots;
+  if (turso) await turso.execute({ sql: `INSERT INTO checkins (k, spots, updated) VALUES (?,?,?)
+    ON CONFLICT(k) DO UPDATE SET spots = excluded.spots, updated = excluded.updated`,
+    args: [key, JSON.stringify(spots), Date.now()] });
+  else { readLocalStore().checkins = checkinStore; writeLocalStore(); }
+}
+/* 公告：服务端持久化，发布需作者口令（环境变量 ANNOUNCE_CODE，未设用初始口令的 hash 校验） */
+let announceCache = null;
+const ANNOUNCE_DEFAULT_HASH = '5b1a0c5a418db37fa8d7828b80b5a94e60921802a3753b198bd2704fd28cb47d';
+function announceCodeOk(code) {
+  if (typeof code !== 'string' || !code) return false;
+  const h = crypto.createHash('sha256').update(code).digest('hex');
+  const want = process.env.ANNOUNCE_CODE
+    ? crypto.createHash('sha256').update(process.env.ANNOUNCE_CODE).digest('hex')
+    : ANNOUNCE_DEFAULT_HASH;
+  return crypto.timingSafeEqual(Buffer.from(h), Buffer.from(want));
+}
+async function loadAnnounce() {
+  if (turso) {
+    const rs = await turso.execute('SELECT title, body, at FROM announce WHERE id = 1');
+    announceCache = rs.rows.length ? { title: rs.rows[0].title, body: rs.rows[0].body,
+      at: Number(rs.rows[0].at) } : null;
+  } else announceCache = readLocalStore().announce || null;
+  return announceCache;
+}
+async function saveAnnounce(a) {
+  announceCache = a;
+  if (turso) {
+    if (a) await turso.execute({ sql: `INSERT INTO announce (id, title, body, at) VALUES (1,?,?,?)
+      ON CONFLICT(id) DO UPDATE SET title = excluded.title, body = excluded.body, at = excluded.at`,
+      args: [a.title, a.body, a.at] });
+    else await turso.execute('DELETE FROM announce WHERE id = 1');
+  } else { readLocalStore().announce = a; writeLocalStore(); }
 }
 
 /* ---------- HTTP：静态站 + 健康检查 ---------- */
@@ -97,7 +248,7 @@ const validImage = u => typeof u === 'string' && u.length <= 300000 &&
 const pub = p => ({ id: p.id, name: p.name, cohort: p.cohort, gender: p.gender,
   hair: p.hair, x: Math.round(p.x), y: Math.round(p.y), dir: p.dir, moving: p.moving,
   activity: p.activity || null, scene: p.scene || 'outdoor',
-  pose: p.pose || null, seat: p.seat || null });
+  pose: p.pose || null, seat: p.seat || null, title: p.title || null });
 
 /* ---------- 建筑室内：场景与座位（服务端权威） ----------
    scene='outdoor' 或入口 id（每栋建筑独立场景，连通长楼两段分开）；
@@ -270,17 +421,20 @@ wss.on('connection', ws => {
       if (!id) id = crypto.randomBytes(8).toString('hex');
       const old = players.get(id);
       if (old && old.ws !== ws) { actLeave(old, true); freeSeat(old); try { old.ws.close(); } catch (e) {} }
-      me = { id, secret, ws, name, cohort,
+      const myCheckins = (checkinStore[name + '|' + cohort] || []).slice();
+      me = { id, secret, ws, name, cohort, checkins: myCheckins,
+        title: myCheckins.length >= M.CHECKINS.length ? CHECKIN_TITLE : null,
         gender: m.gender === 'female' ? 'female' : 'male',
         hair: /^[mf][1-4]$/.test(m.hair || '') ? m.hair : 'm1',
         x: M.SPAWN.x + (Math.random() * 60 - 30), y: M.SPAWN.y,
         dir: 'up', moving: false, activity: null,
         scene: 'outdoor', pose: null, seat: null, returnX: 0, returnY: 0,
-        lastPosAt: Date.now(), lastChatAt: 0, lastNoteAt: 0, lastDormTalkAt: 0, dormTalkIdx: 0 };
+        lastPosAt: Date.now(), lastChatAt: 0, lastNoteAt: 0, lastReplyAt: 0, lastLikeAt: 0, lastEmoteAt: 0, lastPmAt: 0, lastDormTalkAt: 0, dormTalkIdx: 0 };
       players.set(id, me); bySecret.set(secret, id);
       send({ type: 'welcome', id, secret, online: players.size, serverNow: Date.now(),
         players: [...players.values()].map(pub), notes: notesCache, chat: chatHistory,
-        activities: actList(), weather: weatherCache });
+        activities: actList(), weather: weatherCache,
+        announce: announceCache, checkins: me.checkins, title: me.title });
       broadcast({ type: 'player_joined', player: pub(me), online: players.size }, id);
       return;
     }
@@ -561,7 +715,7 @@ wss.on('connection', ws => {
       if (Math.hypot(me.x - M.WALL.cx, me.y - M.WALL.cy) > M.WALL.radius)
         return send({ type: 'note_rejected', reason: '要走到大门旁的留言墙边才能留言' });
       me.lastNoteAt = Date.now();
-      const note = { name: me.name, cohort: me.cohort, text, at: Date.now(), image };
+      const note = { name: me.name, cohort: me.cohort, text, at: Date.now(), image, likeBy: [], likes: 0, replies: [] };
       try { await saveNote(note); } catch (e) {
         console.error('[note] 保存失败', e.message);
         return send({ type: 'note_rejected', reason: '保存失败，请稍后再试' });
@@ -569,6 +723,121 @@ wss.on('connection', ws => {
       notesCache.push(note);
       if (notesCache.length > 200) notesCache = notesCache.slice(-200);
       broadcast({ type: 'note_added', note });
+    } else if (m.type === 'note_reply') {
+      // 回复留言：身份以连接为准（忽略客户端自报名字），须站在留言墙边
+      const reject = reason => send({ type: 'note_reply_rejected', reason });
+      const noteId = Number(m.noteId);
+      if (!Number.isInteger(noteId) || noteId <= 0) return reject('这条留言不存在了');
+      if (typeof m.text !== 'string') return reject('回复不能为空');
+      const text = clean(m.text, 300);
+      if (!text) return reject('回复不能为空');
+      if ([...text].length > 100) return reject('回复太长啦，100字以内');
+      if (Date.now() - me.lastReplyAt < 3000) return reject('回复太频繁，稍等几秒');
+      if (me.scene !== 'outdoor') return reject('留言墙在大门旁，先出去再回复');
+      if (Math.hypot(me.x - M.WALL.cx, me.y - M.WALL.cy) > M.WALL.radius)
+        return reject('要走到大门旁的留言墙边才能回复');
+      let exists = false;
+      try { exists = await noteExists(noteId); } catch (e) {
+        console.error('[reply] 查询留言失败', e.message);
+        return reject('保存失败，请稍后再试');
+      }
+      if (!exists) return reject('这条留言不存在了');
+      me.lastReplyAt = Date.now();
+      const reply = { noteId, name: me.name, cohort: me.cohort, text, at: Date.now(), likeBy: [], likes: 0 };
+      try { await saveReply(reply); } catch (e) {
+        console.error('[reply] 保存失败', e.message);
+        return reject('保存失败，请稍后再试');
+      }
+      const target = notesCache.find(n => n.id === noteId);
+      if (target) { target.replies = target.replies || []; target.replies.push(reply);
+        if (target.replies.length > 200) target.replies = target.replies.slice(-200); }
+      broadcast({ type: 'note_reply_added', noteId, reply });
+    } else if (m.type === 'note_like') {
+      // 点赞/取消：留言或回复，一人一赞（身份=名字|届别），身份以连接为准
+      const reject = reason => send({ type: 'note_like_rejected', reason });
+      const noteId = Number(m.noteId);
+      const replyId = m.replyId != null ? Number(m.replyId) : null;
+      if (!Number.isInteger(noteId) || noteId <= 0) return reject('这条留言不存在了');
+      if (replyId != null && (!Number.isInteger(replyId) || replyId <= 0)) return reject('这条回复不存在了');
+      if (Date.now() - me.lastLikeAt < 300) return reject('点太快啦');
+      const note = notesCache.find(n => n.id === noteId);
+      if (!note) return reject('这条留言不存在了');
+      const target = replyId ? (note.replies || []).find(r => r.id === replyId) : note;
+      if (!target) return reject('这条回复不存在了');
+      me.lastLikeAt = Date.now();
+      const key = me.name + '|' + me.cohort;
+      target.likeBy = Array.isArray(target.likeBy) ? target.likeBy : [];
+      const idx = target.likeBy.indexOf(key);
+      const liked = idx < 0;
+      if (liked) target.likeBy.push(key); else target.likeBy.splice(idx, 1);
+      target.likes = target.likeBy.length;
+      try { await saveLikes(noteId, replyId, target.likeBy); } catch (e) {
+        console.error('[like] 保存失败', e.message);
+      }
+      broadcast({ type: 'note_liked', noteId, replyId, likes: target.likes,
+        likeBy: target.likeBy, by: key, liked });
+    } else if (m.type === 'emote') {
+      // 动作表情：挥手/跳/比心/鼓掌，同场景广播，冷却防刷
+      const KINDS = ['wave', 'jump', 'heart', 'clap'];
+      if (!KINDS.includes(m.kind)) return;
+      if (Date.now() - me.lastEmoteAt < 1200)
+        return send({ type: 'emote_rejected', reason: '动作太频繁，稍等一下' });
+      me.lastEmoteAt = Date.now();
+      const s2 = JSON.stringify({ type: 'emote', id: me.id, kind: m.kind,
+        scene: me.scene, at: Date.now() });
+      players.forEach(o => { if (o.scene === me.scene && o.ws.readyState === 1) o.ws.send(s2); });
+    } else if (m.type === 'checkin') {
+      const reject = reason => send({ type: 'checkin_rejected', reason });
+      const spot = M.checkinById(String(m.spot || ''));
+      if (!spot) return reject('没有这个打卡点');
+      if (me.scene !== 'outdoor') return reject('打卡点在室外，先出去');
+      if (me.checkins.includes(spot.id)) return reject('这里已经打过卡啦');
+      if (Math.hypot(me.x - spot.x, me.y - spot.y) > spot.radius)
+        return reject('走近「' + spot.label + '」再打卡');
+      me.checkins.push(spot.id);
+      try { await saveCheckin(me.name + '|' + me.cohort, me.checkins); } catch (e) {
+        console.error('[checkin] 保存失败', e.message);
+        return reject('保存失败，请稍后再试');
+      }
+      const done = me.checkins.length >= M.CHECKINS.length;
+      const newTitle = done && !me.title;
+      if (done) me.title = CHECKIN_TITLE;
+      send({ type: 'checkin_done', spot: spot.id, label: spot.label,
+        checkins: me.checkins, total: M.CHECKINS.length, title: me.title });
+      if (newTitle) broadcast({ type: 'player_title', id: me.id, title: me.title });
+    } else if (m.type === 'pm') {
+      // 私聊：只有两人可见，服务端按连接身份转发
+      const reject = reason => send({ type: 'pm_rejected', reason });
+      const to = players.get(String(m.toId || ''));
+      if (!to || to.id === me.id) return reject('对方不在线了');
+      if (typeof m.text !== 'string') return reject('消息不能为空');
+      const text = clean(m.text, 300);
+      if (!text) return reject('消息不能为空');
+      if ([...text].length > 120) return reject('太长啦，120字以内');
+      if (Date.now() - me.lastPmAt < 600) return reject('发太快啦，稍等一下');
+      me.lastPmAt = Date.now();
+      const at = Date.now();
+      if (to.ws.readyState === 1) to.ws.send(JSON.stringify({ type: 'pm',
+        fromId: me.id, fromName: me.name, fromCohort: me.cohort, text, at }));
+      send({ type: 'pm_sent', toId: to.id, text, at });
+    } else if (m.type === 'announce_publish' || m.type === 'announce_clear') {
+      const reject = reason => send({ type: 'announce_rejected', reason });
+      if (!announceCodeOk(m.code)) return reject('口令不正确');
+      if (m.type === 'announce_clear') {
+        try { await saveAnnounce(null); } catch (e) { return reject('保存失败，请稍后再试'); }
+        broadcast({ type: 'announce', announce: null });
+        return;
+      }
+      const title = clean(m.title, 60), body = clean(m.body, 500);
+      if (!title) return reject('公告标题不能为空');
+      if ([...title].length > 30) return reject('标题太长啦，30字以内');
+      if ([...body].length > 200) return reject('正文太长啦，200字以内');
+      const a = { title, body, at: Date.now() };
+      try { await saveAnnounce(a); } catch (e) {
+        console.error('[announce] 保存失败', e.message);
+        return reject('保存失败，请稍后再试');
+      }
+      broadcast({ type: 'announce', announce: a });
     }
   });
   ws.on('close', () => {
@@ -581,7 +850,11 @@ wss.on('connection', ws => {
   });
 });
 
-initStore().then(loadNotes).then(n => {
+initStore().then(async () => {
+  const n = await loadNotes();
+  await loadCheckins(); await loadAnnounce();
+  return n;
+}).then(n => {
   notesCache = n;
   server.listen(PORT, () => console.log(`[campus] http://localhost:${PORT}  留言 ${n.length} 条`));
 }).catch(e => { console.error('启动失败', e); process.exit(1); });

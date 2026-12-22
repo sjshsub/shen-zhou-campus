@@ -397,7 +397,22 @@
     return false;
   }
 
+  /* 打卡寻宝：6 个打卡点（集齐解锁称号「校园打卡达人」），radius 内可打卡 */
+  var CHECKINS = [
+    { id:'gate',    label:'学校大门',       x:SPAWN.x,       y:SPAWN.y,        radius:170 },
+    { id:'stone',   label:'主楼红字石墙',   x:px(1100),      y:px(2355) + 75, radius:170 },
+    { id:'statue',  label:'陶行知雕像',     x:STATUE.cx,     y:STATUE.baseY + 86, radius:160 },
+    { id:'track',   label:'操场',           x:TRACK.cx,      y:TRACK.cy,       radius:240 },
+    { id:'canteen', label:'食堂门口',       x:602,           y:2540,           radius:160 },
+    { id:'library', label:'藏书室门口',     x:1949,          y:2546,           radius:160 }
+  ];
+  function checkinById(id) {
+    for (var i = 0; i < CHECKINS.length; i++) if (CHECKINS[i].id === id) return CHECKINS[i];
+    return null;
+  }
+
   return { SCALE:SCALE, WORLD:WORLD, SPAWN:SPAWN, WALL:WALL, BUILDINGS:BUILDINGS,
+           CHECKINS:CHECKINS, checkinById:checkinById,
            STATUE:STATUE, TRACK:TRACK, COURTS:COURTS, TT_TABLES:TT_TABLES,
            GREENBELT:GREENBELT, BASKETBALL:BASKETBALL, BADMINTON:BADMINTON,
            ZONES:ZONES, zoneById:zoneById, nearZone:nearZone, zoneSpot:zoneSpot,
