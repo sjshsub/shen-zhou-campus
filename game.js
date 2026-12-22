@@ -135,7 +135,7 @@ const trees = [];
     const st = M.STATUE;
     const nearStatue = Math.abs(x - st.cx) < 120 && y > st.baseY - 210 && y < st.baseY + 50;
     const gs = M.GAOKAO_SIGN;
-    const nearGaokao = Math.abs(x - gs.cx) < 150 && y > gs.baseY - 280 && y < gs.baseY + 60;
+    const nearGaokao = Math.abs(x - gs.cx) < 98 && y > gs.baseY - 182 && y < gs.baseY + 39;
     const inSports = (x > 1440 * M.SCALE && x < M.WORLD.w - 40 && y > 280 * M.SCALE && y < 930 * M.SCALE); // 羽毛球场+篮球场+乒乓球桌区+绿化带
     if (inTrack || onRoad || nearStatue || nearGaokao || inSports || M.hits(x, y, 26)) continue;
     trees.push({ x, y, s: .8 + rnd() * .7 });
@@ -402,6 +402,8 @@ function gaokaoInfo() {
 function drawGaokaoSign(g, now) {
   const s = M.GAOKAO_SIGN, cx = s.cx, baseY = s.baseY;
   const info = gaokaoInfo();
+  g.save(); // 整体约 0.65 倍缩小（绕底座中心底边，位置不变）
+  g.translate(cx, baseY); g.scale(.65, .65); g.translate(-cx, -baseY);
   // 地面砖台 + 阴影
   g.fillStyle = 'rgba(0,0,0,.2)';
   g.beginPath(); g.ellipse(cx + 6, baseY + 8, 108, 15, 0, 0, 7); g.fill();
@@ -413,7 +415,7 @@ function drawGaokaoSign(g, now) {
   g.fillStyle = '#a81a16';
   g.beginPath(); g.ellipse(cx, baseY - 8, 96, 20, 0, Math.PI * .08, Math.PI * .92); g.fill();
   g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.font = 'bold 17px "PingFang SC","Microsoft YaHei",sans-serif';
+  g.font = 'bold 19px "PingFang SC","Microsoft YaHei",sans-serif';
   g.fillText('崇德笃学 追求卓越', cx, baseY - 13);
   // 支柱（灰色梯形座）
   g.fillStyle = '#7d838a';
@@ -457,20 +459,21 @@ function drawGaokaoSign(g, now) {
   g.save();
   g.shadowColor = 'rgba(255,59,47,' + glow + ')'; g.shadowBlur = 13;
   g.fillStyle = '#ff3b2f';
-  g.font = '900 42px "Courier New",monospace';
+  g.font = '900 48px "Courier New",monospace'; // 缩放后约31px，天数仍清晰
   g.fillText(String(info.days), ledX + ledW / 2, ledY + ledH / 2 + 2);
   g.restore();
-  g.fillStyle = '#e0342c'; g.font = '900 24px "PingFang SC","Microsoft YaHei",sans-serif';
+  g.fillStyle = '#e0342c'; g.font = '900 27px "PingFang SC","Microsoft YaHei",sans-serif';
   g.fillText('天', ledX + ledW + 20, ledY + ledH / 2 + 2);
   g.font = 'italic bold 13px sans-serif'; g.fillStyle = '#c2241e';
   g.fillText('Days', ledX + ledW + 22, ledY + 6);
   // 屏下小字：高考日期
   g.fillStyle = '#f2f2f2'; g.font = 'bold 14px "PingFang SC","Microsoft YaHei",sans-serif';
   g.fillText(info.days === 0 ? '今天高考 · 高考必胜！' : info.year + '年6月7日 · 高考必胜', cx, gy2 + 52);
+  g.restore();
 }
 function nearGaokaoSign() {
   return entered && me.scene === 'outdoor' &&
-    Math.hypot(me.x - M.GAOKAO_SIGN.cx, me.y - (M.GAOKAO_SIGN.baseY - 60)) <= M.GAOKAO_SIGN.radius;
+    Math.hypot(me.x - M.GAOKAO_SIGN.cx, me.y - (M.GAOKAO_SIGN.baseY - 39)) <= M.GAOKAO_SIGN.radius;
 }
 function drawGate(g) {
   const gx = Math.round(1100 * M.SCALE), gy = Math.round(2956 * M.SCALE);
