@@ -61,7 +61,13 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   if (url.pathname === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ ok: true, online: players.size, notes: notesCache.length }));
+    return res.end(JSON.stringify({ ok: true, online: players.size, notes: notesCache.length,
+      weather: weatherCache ? { code: weatherCache.code, temp: weatherCache.temp } : null }));
+  }
+  if (url.pathname === '/api/weather') {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8',
+      'Access-Control-Allow-Origin': '*' });
+    return res.end(JSON.stringify(weatherCache));
   }
   if (url.pathname === '/api/notes') {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8',
@@ -195,6 +201,48 @@ function broadcast(obj, exceptId) {
   const s = JSON.stringify(obj);
   players.forEach(p => { if (p.id !== exceptId && p.ws.readyState === 1) p.ws.send(s); });
 }
+
+/* ---------- 深州真实天气（Open-Meteo 免费无 key，服务端代理缓存+广播，全员一致） ----------
+   每20分钟刷新；接口失败保留上次缓存，首次失败则 weather=null，客户端按本地时间兜底。 */
+const WEATHER_URL = 'https://api.open-meteo.com/v1/forecast?latitude=37.99&longitude=115.56' +
+  '&current=temperature_2m,weather_code,is_day,wind_speed_10m' +
+  '&daily=sunrise,sunset,weather_code,temperature_2m_max,temperature_2m_min' +
+  '&timezone=Asia%2FShanghai&forecast_days=1';
+let weatherCache = null;
+const hmToMin = s => { const m = /T(\d{2}):(\d{2})/.exec(s || ''); return m ? (+m[1]) * 60 + (+m[2]) : null; };
+async function refreshWeather() {
+  try {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 8000);
+    const r = await fetch(WEATHER_URL, { signal: ctl.signal });
+    clearTimeout(timer);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    const cur = j.current || {}, day = j.daily || {};
+    const sunrise = (day.sunrise || [])[0] || '', sunset = (day.sunset || [])[0] || '';
+    const next = {
+      temp: cur.temperature_2m != null ? Math.round(cur.temperature_2m * 10) / 10 : null,
+      code: cur.weather_code != null ? cur.weather_code : 1,
+      isDay: cur.is_day != null ? cur.is_day : 1,
+      wind: cur.wind_speed_10m != null ? Math.round(cur.wind_speed_10m * 10) / 10 : 0,
+      sunrise: sunrise.slice(11, 16), sunset: sunset.slice(11, 16),
+      sunriseMin: hmToMin(sunrise), sunsetMin: hmToMin(sunset),
+      tmax: (day.temperature_2m_max || [])[0] != null ? Math.round(day.temperature_2m_max[0]) : null,
+      tmin: (day.temperature_2m_min || [])[0] != null ? Math.round(day.temperature_2m_min[0]) : null,
+      date: (day.time || [])[0] || '', at: Date.now()
+    };
+    const changed = JSON.stringify({ ...next, at: 0 }) !==
+      JSON.stringify(weatherCache ? { ...weatherCache, at: 0 } : null);
+    weatherCache = next;
+    if (changed) broadcast({ type: 'weather', weather: weatherCache, serverNow: Date.now() });
+    console.log('[weather] 深州', next.temp + '°C code=' + next.code,
+      '日出' + next.sunrise, '日落' + next.sunset);
+  } catch (e) {
+    console.log('[weather] 拉取失败，保留缓存:', e.message);
+  }
+}
+refreshWeather();
+setInterval(refreshWeather, 20 * 60 * 1000);
 // 位置增量广播：每200ms（5Hz）只发有变化的玩家
 const dirty = new Set();
 setInterval(() => {
@@ -232,7 +280,7 @@ wss.on('connection', ws => {
       players.set(id, me); bySecret.set(secret, id);
       send({ type: 'welcome', id, secret, online: players.size, serverNow: Date.now(),
         players: [...players.values()].map(pub), notes: notesCache, chat: chatHistory,
-        activities: actList() });
+        activities: actList(), weather: weatherCache });
       broadcast({ type: 'player_joined', player: pub(me), online: players.size }, id);
       return;
     }
