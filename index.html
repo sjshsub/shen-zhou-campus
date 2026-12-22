@@ -62,7 +62,13 @@
   <div class="wall-card">
     <div class="wall-head">大门留言墙 <button id="wall-close" type="button">×</button></div>
     <div id="wall-list"></div>
+    <div id="wall-preview" class="hidden">
+      <img id="wall-preview-img" alt="待发送的图片">
+      <button id="wall-preview-cancel" type="button">取消图片</button>
+    </div>
     <div id="wall-form">
+      <button id="wall-img-btn" type="button">📷 加图片</button>
+      <input id="wall-file" type="file" accept="image/*" class="hidden">
       <input id="wall-input" maxlength="80" placeholder="写下你的留言（80字内）" autocomplete="off">
       <button id="wall-send" type="button">贴上墙</button>
     </div>
@@ -70,6 +76,9 @@
   </div>
 </div>
 
+<div id="img-lightbox" class="hidden"><img id="img-lightbox-img" alt="留言图片"></div>
+
+<div id="watermark">谢承1 · 抖音 Xcheng1312</div>
 <script src="config.js"></script>
 <script src="map-data.js"></script>
 <script src="game.js"></script>

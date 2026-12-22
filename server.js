@@ -21,7 +21,9 @@ async function initStore() {
     const { createClient } = require('@libsql/client');
     turso = createClient({ url: process.env.TURSO_DATABASE_URL, authToken: process.env.TURSO_AUTH_TOKEN });
     await turso.execute(`CREATE TABLE IF NOT EXISTS notes (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, cohort TEXT, text TEXT, at INTEGER)`);
+      id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, cohort TEXT, text TEXT, at INTEGER, image TEXT)`);
+    // 线上库可能已按旧结构（无 image 列）创建，容错迁移
+    try { await turso.execute('ALTER TABLE notes ADD COLUMN image TEXT'); } catch (e) {}
     console.log('[store] Turso 已连接');
   } else {
     console.log('[store] 未配置 Turso，使用本地 JSON 文件:', DATA_FILE);
@@ -29,18 +31,23 @@ async function initStore() {
 }
 async function loadNotes() {
   if (turso) {
-    const rs = await turso.execute('SELECT name, cohort, text, at FROM notes ORDER BY id ASC LIMIT 500');
-    return rs.rows.map(r => ({ name: r.name, cohort: r.cohort, text: r.text, at: Number(r.at) }));
+    // 只回最近200条（带图片时列表较大）
+    const rs = await turso.execute(
+      'SELECT name, cohort, text, at, image FROM notes ORDER BY id DESC LIMIT 200');
+    return rs.rows.reverse().map(r => ({ name: r.name, cohort: r.cohort, text: r.text,
+      at: Number(r.at), image: r.image || null }));
   }
-  try { return JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); } catch (e) { return []; }
+  try { return JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')).slice(-200); } catch (e) { return []; }
 }
 async function saveNote(note) {
   if (turso) {
-    await turso.execute({ sql: 'INSERT INTO notes (name, cohort, text, at) VALUES (?,?,?,?)',
-      args: [note.name, note.cohort, note.text, note.at] });
+    await turso.execute({ sql: 'INSERT INTO notes (name, cohort, text, at, image) VALUES (?,?,?,?,?)',
+      args: [note.name, note.cohort, note.text, note.at, note.image || null] });
     return;
   }
-  const all = await loadNotes(); all.push(note);
+  let all = [];
+  try { all = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); } catch (e) {}
+  all.push(note);
   fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
   fs.writeFileSync(DATA_FILE, JSON.stringify(all.slice(-500), null, 2));
 }
@@ -78,10 +85,13 @@ const bySecret = new Map();  // secret -> id（重连恢复身份）
 const chatHistory = [];      // 最近50条，仅内存
 const MAX_SPEED = 260;       // px/s 服务端上限（客户端205，留余量）
 const clean = (s, n) => String(s || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, n);
+// 留言图片：只接受 jpeg/png 的 data URL，长度上限约300KB 字符
+const validImage = u => typeof u === 'string' && u.length <= 300000 &&
+  /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(u);
 const pub = p => ({ id: p.id, name: p.name, cohort: p.cohort, gender: p.gender,
   hair: p.hair, x: Math.round(p.x), y: Math.round(p.y), dir: p.dir, moving: p.moving });
 
-const wss = new WebSocketServer({ server, path: '/ws' });
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 512 * 1024 });
 function broadcast(obj, exceptId) {
   const s = JSON.stringify(obj);
   players.forEach(p => { if (p.id !== exceptId && p.ws.readyState === 1) p.ws.send(s); });
@@ -152,19 +162,26 @@ wss.on('connection', ws => {
       broadcast(msg);
     } else if (m.type === 'note') {
       const text = clean(m.text, 80);
-      if (!text) return send({ type: 'note_rejected', reason: '留言不能为空' });
+      let image = null;
+      if (m.image != null) {
+        if (!validImage(m.image))
+          return send({ type: 'note_rejected', reason: '图片格式不正确或太大了' });
+        image = m.image;
+      }
+      if (!text && !image) return send({ type: 'note_rejected', reason: '留言不能为空' });
       if (Date.now() - me.lastNoteAt < 5000)
         return send({ type: 'note_rejected', reason: '留言太频繁，稍等几秒' });
       // 服务端校验：必须站在留言墙边（用服务端记录的位置，客户端改不了）
       if (Math.hypot(me.x - M.WALL.cx, me.y - M.WALL.cy) > M.WALL.radius)
         return send({ type: 'note_rejected', reason: '要走到大门旁的留言墙边才能留言' });
       me.lastNoteAt = Date.now();
-      const note = { name: me.name, cohort: me.cohort, text, at: Date.now() };
+      const note = { name: me.name, cohort: me.cohort, text, at: Date.now(), image };
       try { await saveNote(note); } catch (e) {
         console.error('[note] 保存失败', e.message);
         return send({ type: 'note_rejected', reason: '保存失败，请稍后再试' });
       }
       notesCache.push(note);
+      if (notesCache.length > 200) notesCache = notesCache.slice(-200);
       broadcast({ type: 'note_added', note });
     }
   });

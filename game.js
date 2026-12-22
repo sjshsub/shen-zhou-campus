@@ -441,17 +441,32 @@ $('chat-send').onclick = sendChat;
 $('chat-input').addEventListener('keydown', e => { if (e.key === 'Enter') sendChat(); });
 
 function nearWall() { return Math.hypot(me.x - M.WALL.cx, me.y - M.WALL.cy) <= M.WALL.radius; }
+let pendingImage = null;   // 已压缩、待随留言发送的图片 data URL
+function validImage(u) {
+  return typeof u === 'string' && u.length <= 300000 &&
+    /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(u);
+}
 function renderWall() {
   const list = $('wall-list');
   list.innerHTML = notes.length ? '' : '<div class="note">墙上还空着，来贴第一条吧。</div>';
   [...notes].reverse().forEach(n => {
     const d = document.createElement('div'); d.className = 'note';
+    if (n.text) { const t = document.createElement('div'); t.textContent = n.text; d.appendChild(t); }
+    if (validImage(n.image)) {
+      const img = document.createElement('img');
+      img.className = 'note-img'; img.src = n.image; img.alt = '留言图片'; img.loading = 'lazy';
+      img.onclick = () => { $('img-lightbox-img').src = n.image; $('img-lightbox').classList.remove('hidden'); };
+      d.appendChild(img);
+    }
     const date = new Date(n.at).toLocaleDateString('zh-CN');
-    d.innerHTML = `${esc(n.text)}<div class="meta">${esc(n.name)} · ${esc(n.cohort)}届 · ${date}</div>`;
+    const meta = document.createElement('div'); meta.className = 'meta';
+    meta.textContent = `${n.name} · ${n.cohort}届 · ${date}`;
+    d.appendChild(meta);
     list.appendChild(d);
   });
   const near = nearWall();
   $('wall-send').disabled = !near;
+  $('wall-img-btn').disabled = !near;
   $('wall-hint').textContent = near ? '你就在留言墙边，可以贴留言。' : '走到大门旁的留言墙边，才能贴留言。';
 }
 $('btn-wall').onclick = () => { renderWall(); $('wall-panel').classList.remove('hidden'); };
@@ -459,12 +474,69 @@ $('btn-note').onclick = () => { renderWall(); $('wall-panel').classList.remove('
 $('wall-close').onclick = () => $('wall-panel').classList.add('hidden');
 $('wall-panel').addEventListener('click', e => { if (e.target === $('wall-panel')) $('wall-panel').classList.add('hidden'); });
 function sendNote() {
-  const v = $('wall-input').value.trim(); if (!v) return;
+  const v = $('wall-input').value.trim();
+  if (!v && !pendingImage) return toast('写点什么，或加一张图片');
   if (!wsOpen) return toast('还没连上服务器，稍等一下');
-  send({ type: 'note', text: v }); $('wall-input').value = '';
+  const msg = { type: 'note', text: v };
+  if (pendingImage) msg.image = pendingImage;
+  send(msg);
+  $('wall-input').value = ''; clearPendingImage();
 }
 $('wall-send').onclick = sendNote;
 $('wall-input').addEventListener('keydown', e => { if (e.key === 'Enter') sendNote(); });
+$('img-lightbox').onclick = () => $('img-lightbox').classList.add('hidden');
+
+/* ---------- 留言图片：选图 + 压缩 ---------- */
+function clearPendingImage() {
+  pendingImage = null;
+  $('wall-preview').classList.add('hidden');
+  $('wall-preview-img').removeAttribute('src');
+  $('wall-file').value = '';
+}
+$('wall-preview-cancel').onclick = clearPendingImage;
+$('wall-img-btn').onclick = () => $('wall-file').click();
+$('wall-file').addEventListener('change', async e => {
+  const file = e.target.files && e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  if (!/^image\//.test(file.type)) return toast('只能选图片文件');
+  try {
+    pendingImage = await compressImage(file);
+    $('wall-preview-img').src = pendingImage;
+    $('wall-preview').classList.remove('hidden');
+  } catch (err) { toast('图片处理失败，换一张试试'); }
+});
+async function compressImage(file) {
+  let bmp;
+  if (window.createImageBitmap) {
+    try { bmp = await createImageBitmap(file); } catch (e) { bmp = null; }
+  }
+  if (!bmp) {
+    bmp = await new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('load')); };
+      img.src = url;
+    });
+  }
+  const sw = bmp.width, sh = bmp.height;
+  let maxDim = 800, quality = 0.72, out = '';
+  for (let i = 0; i < 8; i++) {
+    const scale = Math.min(1, maxDim / Math.max(sw, sh));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(sw * scale));
+    c.height = Math.max(1, Math.round(sh * scale));
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(bmp, 0, 0, c.width, c.height);
+    out = c.toDataURL('image/jpeg', quality);
+    if (out.length <= 220000) break;
+    if (quality > 0.4) quality -= 0.12; else maxDim = Math.round(maxDim * 0.75);
+  }
+  if (bmp.close) bmp.close();
+  return out;
+}
 $('btn-look').onclick = () => { $('entry').classList.remove('hidden'); };
 
 /* ---------- 进入 ---------- */
