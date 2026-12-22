@@ -93,15 +93,45 @@ const pub = p => ({ id: p.id, name: p.name, cohort: p.cohort, gender: p.gender,
   activity: p.activity || null });
 
 /* ---------- 互动运动（乒乓球/篮球/羽毛球）服务端权威状态 ----------
-   每区独立：tt/bd 需2人（1人等待，2人开打），bb 1-10人即打。
+   每区独立：tt/bd 需2人（1人等待，2人开打），动画由 seed+startedAt 确定性推算；
+   bb 1-10人手动操作：服务端记录球权（holder/飞行/自由球），玩家自由跑动运球，
+   投篮/传球由服务端判定并广播 flight 事件，各客户端同步播放，全员一致。
    广播 {type:'activities', serverNow, list:[{zone,kind,state,startedAt,seed,
-   players:[{id,slot}]}]}；客户端用 seed+startedAt 确定性推算动画，全员一致。 */
+   players:[{id,slot}], ball(bb)}]}。 */
 const ACT_CAP = { tt: 2, bd: 2, bb: 10 };
 const activities = new Map(); // zoneId -> {zone,kind,state,startedAt,seed,members:Map id->slot}
 const actList = () => [...activities.values()].map(a => ({
   zone: a.zone, kind: a.kind, state: a.state, startedAt: a.startedAt, seed: a.seed,
   players: [...a.members.entries()].map(([id, slot]) => ({ id, slot }))
-    .sort((x, y) => x.slot - y.slot) }));
+    .sort((x, y) => x.slot - y.slot),
+  ball: a.kind === 'bb' && a.ball ? bbBallPub(a.ball) : undefined }));
+/* 篮球球状态：held 持球 / flight 投篮或传球飞行中 / free 自由球落地 */
+function bbBallPub(b) {
+  return { holder: b.holder, state: b.state, lastShot: b.lastShot || null,
+    x: Math.round(b.x), y: Math.round(b.y),
+    flight: b.flight ? { ...b.flight,
+      fromX: Math.round(b.flight.fromX), fromY: Math.round(b.flight.fromY),
+      landX: Math.round(b.flight.landX || 0), landY: Math.round(b.flight.landY || 0) } : null };
+}
+let bbFlightSeq = 0;
+function bbDropBall(a, x, y) { // 球变自由球落在 (x,y)
+  if (!a.ball) return;
+  a.ball.holder = null; a.ball.state = 'free'; a.ball.flight = null;
+  a.ball.x = x; a.ball.y = y;
+}
+function bbFinishFlight(a, seq) { // 飞行结束：投篮落地成自由球 / 传球接球者持球
+  const b = a.ball;
+  if (!b || !b.flight || b.flight.seq !== seq) return;
+  const f = b.flight;
+  if (f.kind === 'pass') {
+    const to = players.get(f.toId);
+    if (to && a.members.has(to.id)) {
+      b.holder = to.id; b.state = 'held'; b.flight = null; b.x = to.x; b.y = to.y;
+    } else bbDropBall(a, f.landX, f.landY);
+  } else { b.lastShot = { seq, shooter: f.shooter, score: !!f.score };
+           bbDropBall(a, f.landX, f.landY); }
+  broadcastActs();
+}
 function broadcastActs() {
   broadcast({ type: 'activities', serverNow: Date.now(), list: actList() });
 }
@@ -120,7 +150,14 @@ function actLeave(p, silent) { // 退出/断线/走远共用
   if (!p.activity) return;
   const a = activities.get(p.activity);
   p.activity = null;
-  if (a) { a.members.delete(p.id); actRefresh(a); }
+  if (a) {
+    if (a.kind === 'bb' && a.ball && a.ball.holder === p.id) {
+      const z = M.zoneById(a.zone); // 球留在场内（落点夹回球场范围）
+      bbDropBall(a, Math.max(z.x + 16, Math.min(z.x + z.w - 16, p.x)),
+                    Math.max(z.y + 16, Math.min(z.y + z.h - 16, p.y)));
+    }
+    a.members.delete(p.id); actRefresh(a);
+  }
   if (!silent) broadcastActs();
 }
 const ACT_WAIT_MSG = { tt: '快叫你的朋友一起来打乒乓球', bd: '快叫你的朋友一起来打羽毛球' };
@@ -183,19 +220,79 @@ wss.on('connection', ws => {
       let a = activities.get(z.id);
       if (!a) {
         a = { zone: z.id, kind: z.kind, state: 'waiting', startedAt: null, seed: 0,
-              members: new Map() };
+              members: new Map(),
+              ball: z.kind === 'bb' ? { holder: null, state: 'free', x: z.cx, y: z.cy, flight: null } : null };
         activities.set(z.id, a);
       }
       if (a.members.size >= ACT_CAP[z.kind]) return reject(ACT_FULL_MSG[z.kind]);
       let slot = 0; while ([...a.members.values()].includes(slot)) slot++;
       a.members.set(me.id, slot);
       me.activity = z.id;
-      const spot = M.zoneSpot(z, slot); // 落点到活动站位，动画接管位置
-      me.x = spot.x; me.y = spot.y; me.moving = false; me.lastPosAt = Date.now();
-      dirty.add(me.id);
+      let joinMsg = null;
+      if (z.kind === 'bb') { // 手动操作：不传送，玩家就在原地；没人持球且球不在飞行时加入者得球
+        if (a.ball.state === 'free' && a.members.size === 1) {
+          a.ball.holder = me.id; a.ball.state = 'held'; a.ball.x = me.x; a.ball.y = me.y;
+          joinMsg = '🏀 球在你手里：摇杆运球跑，点「投篮」！';
+        } else if (a.ball.holder === me.id) joinMsg = '🏀 球在你手里';
+        else joinMsg = '🏀 加入成功：跑位等传球，球落地就去捡！';
+        me.lastPosAt = Date.now();
+      } else {
+        const spot = M.zoneSpot(z, slot); // 落点到活动站位，动画接管位置
+        me.x = spot.x; me.y = spot.y; me.moving = false; me.lastPosAt = Date.now();
+        dirty.add(me.id);
+      }
       actRefresh(a);
       send({ type: 'activity_joined', zone: z.id, kind: z.kind, state: a.state, slot,
-        message: a.state === 'waiting' ? ACT_WAIT_MSG[z.kind] : null });
+        message: a.state === 'waiting' ? ACT_WAIT_MSG[z.kind] : joinMsg });
+      broadcastActs();
+      return;
+    }
+    if (m.type === 'bb_shoot' || m.type === 'bb_pass') {
+      const a = me.activity ? activities.get(me.activity) : null;
+      const z = me.activity ? M.zoneById(me.activity) : null;
+      const reject = reason => send({ type: 'activity_rejected', zone: me.activity, reason });
+      if (!a || !z || z.kind !== 'bb' || !a.ball) return reject('先加入篮球场再打球');
+      if (a.ball.holder !== me.id || a.ball.state !== 'held') return reject('球不在你手里');
+      const now = Date.now();
+      if (now - (me.lastBbAt || 0) < 1100) return reject('出手太快了，稍等一下');
+      if (m.type === 'bb_pass') {
+        const mates = [...a.members.keys()].filter(id => id !== me.id)
+          .map(id => players.get(id)).filter(Boolean)
+          .sort((p1, p2) => Math.hypot(p1.x - me.x, p1.y - me.y) - Math.hypot(p2.x - me.x, p2.y - me.y));
+        if (!mates.length) return reject('场上就你一个人，没法传球');
+        const to = mates[0];
+        me.lastBbAt = now;
+        const seq = ++bbFlightSeq;
+        a.ball.holder = null; a.ball.state = 'flight';
+        a.ball.flight = { seq, kind: 'pass', shooter: me.id, toId: to.id,
+          fromX: me.x, fromY: me.y, landX: to.x, landY: to.y,
+          startedAt: now, dur: 450 };
+        setTimeout(() => bbFinishFlight(a, seq), 450);
+        broadcastActs();
+        return;
+      }
+      // 投篮：飞向最近篮筐，命中率随距离 85%→35%
+      const hoop = z.hoops.slice().sort((h1, h2) =>
+        Math.hypot(h1.x - me.x, h1.y - me.y) - Math.hypot(h2.x - me.x, h2.y - me.y))[0];
+      const dist = Math.hypot(hoop.x - me.x, hoop.y - me.y);
+      const prob = Math.max(.35, Math.min(.85, .85 - (dist - 70) * .5 / 310));
+      const score = Math.random() < prob;
+      const dirIn = hoop.x < z.cx ? 1 : -1; // 朝场内弹开方向
+      const landX = score ? hoop.x + dirIn * 8
+        : hoop.x + dirIn * (52 + Math.random() * 46);
+      const landY = hoop.y + (score ? 10 : (Math.random() - .5) * 84);
+      me.lastBbAt = now;
+      me.moving = false;
+      const seq = ++bbFlightSeq;
+      const dur = Math.round(Math.max(650, Math.min(980, 560 + dist * 1.1)));
+      a.ball.holder = null; a.ball.state = 'flight';
+      a.ball.flight = { seq, kind: 'shot', shooter: me.id,
+        fromX: me.x, fromY: me.y, hoopX: hoop.x, hoopY: hoop.y, score,
+        landX: Math.max(z.x + 18, Math.min(z.x + z.w - 18, landX)),
+        landY: Math.max(z.y + 18, Math.min(z.y + z.h - 18, landY)),
+        startedAt: now, dur };
+      a.ball.x = me.x; a.ball.y = me.y;
+      setTimeout(() => bbFinishFlight(a, seq), dur);
       broadcastActs();
       return;
     }
@@ -220,9 +317,18 @@ wss.on('connection', ws => {
       if (me.activity) {
         const a = activities.get(me.activity);
         const z = M.zoneById(me.activity);
-        if (a && a.state === 'playing') return; // 动画接管，忽略位置上报（不拉回）
-        if (z && !M.nearZone(z, x, y)) actLeave(me); // 等待中走远，自动取消等待
-        else if (a) return; // 等待中站在站位，忽略上报
+        if (z && z.kind === 'bb') {
+          // 篮球手动操作：自由跑动；跑出球场较远（>110px）自动退出，球留在场内
+          if (x < z.x - 110 || x > z.x + z.w + 110 || y < z.y - 110 || y > z.y + z.h + 110) {
+            actLeave(me);
+            send({ type: 'activity_left', x: Math.round(me.x), y: Math.round(me.y) });
+          }
+          // 否则落到下方正常移动校验
+        } else {
+          if (a && a.state === 'playing') return; // 动画接管，忽略位置上报（不拉回）
+          if (z && !M.nearZone(z, x, y)) actLeave(me); // 等待中走远，自动取消等待
+          else if (a) return; // 等待中站在站位，忽略上报
+        }
       }
       const now = Date.now(), dt = Math.max((now - me.lastPosAt) / 1000, .05);
       const dist = Math.hypot(x - me.x, y - me.y);
@@ -234,6 +340,16 @@ wss.on('connection', ws => {
       me.dir = ['up','down','left','right'].includes(m.dir) ? m.dir : me.dir;
       me.moving = !!m.moving;
       dirty.add(me.id);
+      // 篮球：碰到自由球即得球（先到先得，服务端判定）
+      if (me.activity) {
+        const a = activities.get(me.activity);
+        if (a && a.kind === 'bb' && a.ball && a.ball.state === 'free' &&
+            Math.hypot(me.x - a.ball.x, me.y - a.ball.y) <= 40) {
+          a.ball.holder = me.id; a.ball.state = 'held';
+          a.ball.x = me.x; a.ball.y = me.y;
+          broadcastActs();
+        }
+      }
     } else if (m.type === 'profile') {
       me.name = clean(m.name, 12) || me.name;
       if (/^\d{4}$/.test(m.cohort || '')) me.cohort = m.cohort;

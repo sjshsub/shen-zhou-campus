@@ -593,65 +593,61 @@ function rallyAnim(a, z, t) {
   return { players: {}, ball: null };
 }
 
-/* 篮球动画：6 秒一回合，跑位/运球/传球/投篮（进框或弹框），人数越多越热闹 */
-function basketballAnim(a, z, t) {
-  const slots = a.players.map(p => p.slot).sort((x, y) => x - y);
-  const n = slots.length;
-  const cycle = Math.floor(t / 6), ct = t - cycle * 6;
-  const r = actRng((a.seed ^ Math.imul(cycle + 7, 40503)) | 0);
-  const score = r() < .55, hoopSide = cycle % 2;
-  const FORM = [[-122,-38],[-58,44],[0,-52],[58,44],[122,-38],
-                [-122,44],[122,44],[0,54],[-58,-56],[58,-56]];
-  const point = (slot, phase) => {
-    const f = FORM[(slot + phase) % FORM.length];
-    return { x: z.cx + f[0], y: z.cy + f[1] };
-  };
-  const phase = Math.min(3, Math.floor(ct / 1.5)), pf = clamp01((ct - phase * 1.5) / 1.05);
-  const P = {};
-  slots.forEach(slot => {
-    const p0 = point(slot, phase + cycle), p1 = point(slot, phase + cycle + 1);
-    const f = easeIO(pf);
-    const x = lerp(p0.x, p1.x, f), y = lerp(p0.y, p1.y, f);
-    P[slot] = { x, y, dir: p1.x >= p0.x ? 'right' : 'left',
-                moving: pf > 0 && pf < 1 && Math.hypot(p1.x - p0.x, p1.y - p0.y) > 8,
-                swing: 0, bend: 0 };
-  });
-  const holderAt = ph => slots[(cycle * 2 + ph) % n];
-  const hoop = z.hoops[hoopSide];
-  let ball;
-  const dribble = slot => ({ x: P[slot].x + (P[slot].dir === 'left' ? -15 : 15),
-    y: P[slot].y - 2, z: 4 + Math.abs(Math.sin(ct * 10)) * 24, kind: 'bb' });
-  const pass = (s0, s1, f) => ({ x: lerp(P[s0].x, P[s1].x, f),
-    y: lerp(P[s0].y - 14, P[s1].y - 14, f), z: 30 + 26 * Math.sin(Math.PI * f), kind: 'bb' });
-  if (ct < 1.2) ball = dribble(holderAt(0));
-  else if (ct < 1.5) ball = pass(holderAt(0), holderAt(1), (ct - 1.2) / .3);
-  else if (ct < 2.7) ball = dribble(holderAt(1));
-  else if (ct < 3.0) ball = pass(holderAt(1), holderAt(2), (ct - 2.7) / .3);
-  else if (ct < 4.2) ball = dribble(holderAt(2));
-  else if (ct < 4.95) { // 投篮抛物线
-    const sh = P[holderAt(2)], f = (ct - 4.2) / .75;
-    P[holderAt(2)].swing = clamp01(1 - Math.abs(f - .15) * 4);
-    P[holderAt(2)].dir = hoop.x >= sh.x ? 'right' : 'left';
-    ball = { x: lerp(sh.x, hoop.x, f), y: lerp(sh.y - 30, hoop.y - 34, f),
-             z: 34 + 92 * Math.sin(Math.PI * Math.min(1, f * 1.12)), kind: 'bb' };
-  } else if (ct < 5.55) { // 进框下落 / 弹框飞出
-    const f = (ct - 4.95) / .6;
-    ball = score
-      ? { x: hoop.x, y: hoop.y - 30 + f * 26, z: Math.max(4, 40 * (1 - f)), kind: 'bb' }
-      : { x: hoop.x + (hoopSide === 0 ? 46 : -46) * f, y: hoop.y - 26 + f * 34,
-          z: Math.max(4, 42 * (1 - f) + 14 * Math.sin(Math.PI * f)), kind: 'bb' };
-  } else { // 落地弹跳，回合结束
-    const f = (ct - 5.55) / .45;
-    ball = { x: hoop.x + (score ? 6 : (hoopSide === 0 ? 52 : -52)),
-             y: hoop.y + (score ? 2 : 12), z: 4 + Math.abs(Math.sin(f * 9)) * 12 * (1 - f), kind: 'bb' };
+/* 篮球（手动操作）：人物自由跑动，球位置由服务端球权状态推算：
+   held=持球人身侧运球弹跳；flight=投篮/传球抛物线（服务端判定结果）；
+   free=落地自由球，碰到的人得球。所有客户端按同一状态推算，一致。 */
+function playerById(id) { return id === me.id ? me : others.get(id); }
+let bbToastSeq = 0; // 已提示过的投篮 flight，避免重复 toast
+function bbBallPos(a) {
+  const b = a.ball;
+  if (!b) return null;
+  const now = serverNow();
+  if (b.state === 'held' && b.holder) {
+    const h = playerById(b.holder);
+    if (!h) return { x: b.x, y: b.y, z: 26, kind: 'bb' };
+    const side = h.dir === 'left' ? -1 : 1;
+    const bounce = h.moving ? Math.abs(Math.sin(now / 95)) * 26 : Math.abs(Math.sin(now / 160)) * 10;
+    return { x: h.x + side * 17, y: h.y - 2, z: 5 + bounce, kind: 'bb' };
   }
-  return { players: P, ball };
+  if (b.state === 'flight' && b.flight) {
+    const f = b.flight, t = clamp01((now - f.startedAt) / f.dur);
+    if (f.kind === 'pass') {
+      const to = playerById(f.toId);
+      const tx = to ? to.x : f.landX, ty = to ? to.y - 16 : f.landY;
+      return { x: lerp(f.fromX, tx, t), y: lerp(f.fromY - 22, ty, t),
+               z: 30 + 34 * Math.sin(Math.PI * t), kind: 'bb' };
+    }
+    // 投篮：前 72% 飞向篮圈，后段进网下落或砸筐弹向落点
+    const rimY = f.hoopY, rimZ = 62;
+    if (t < .72) {
+      const u = t / .72;
+      return { x: lerp(f.fromX, f.hoopX, u), y: lerp(f.fromY - 26, rimY, u),
+               z: lerp(38, rimZ, u) + 78 * Math.sin(Math.PI * Math.min(1, u * 1.08)), kind: 'bb' };
+    }
+    const u = (t - .72) / .28;
+    if (f.score) return { x: lerp(f.hoopX, f.landX, u), y: lerp(rimY, f.landY, u),
+                          z: Math.max(9, rimZ * (1 - u)), kind: 'bb' }; // 穿网下落
+    return { x: lerp(f.hoopX, f.landX, u), y: lerp(rimY, f.landY, u),
+             z: Math.max(9, rimZ * (1 - u) + 20 * Math.sin(Math.PI * u)), kind: 'bb' }; // 砸筐弹开
+  }
+  // free：落地弹跳衰减后静止
+  return { x: b.x, y: b.y, z: 9, kind: 'bb' };
+}
+/* 投篮出手者姿态（挥臂+朝向篮筐），flight 前段生效 */
+function bbShooterPose(a) {
+  const b = a.ball;
+  if (!b || b.state !== 'flight' || !b.flight || b.flight.kind !== 'shot') return null;
+  const f = b.flight, el = serverNow() - f.startedAt;
+  if (el > 420) return null;
+  return { id: f.shooter, swing: clamp01(1 - el / 420),
+           dir: f.hoopX >= f.fromX ? 'right' : 'left' };
 }
 
 /* 计算某活动的当前动画姿态：{slot:姿态} + 球；等待中站站位 */
 function activityAnim(a) {
   const z = M.zoneById(a.zone);
   if (!z) return { players: {}, ball: null };
+  if (a.kind === 'bb') return { players: {}, ball: bbBallPos(a), shooter: bbShooterPose(a) };
   if (a.state !== 'playing' || !a.startedAt) {
     const P = {};
     a.players.forEach(p => { const s = M.zoneSpot(z, p.slot);
@@ -660,8 +656,9 @@ function activityAnim(a) {
     return { players: P, ball: a.kind === 'tt'
       ? { x: z.cx, y: z.cy, z: 18, kind: 'tt' } : null };
   }
+  if (a.kind === 'bb') return { players: {}, ball: bbBallPos(a), shooter: bbShooterPose(a) };
   const t = Math.max(0, (serverNow() - a.startedAt) / 1000);
-  return a.kind === 'bb' ? basketballAnim(a, z, t) : rallyAnim(a, z, t);
+  return rallyAnim(a, z, t);
 }
 function drawBall(g, b) {
   g.fillStyle = 'rgba(0,0,0,.28)';
@@ -701,16 +698,25 @@ function updateActivityUI(now) {
   if (now - lastActUiAt < 120) return;
   lastActUiAt = now;
   const btn = $('btn-activity'), leave = $('btn-activity-leave'), prompt = $('activity-prompt');
+  const shootBtn = $('btn-bb-shoot'), passBtn = $('btn-bb-pass');
   const mine = entered ? myActivity() : null;
   if (mine) {
     btn.classList.add('hidden'); leave.classList.remove('hidden');
+    const iHold = mine.kind === 'bb' && mine.ball && mine.ball.holder === me.id &&
+                  mine.ball.state === 'held';
+    shootBtn.classList.toggle('hidden', !iHold);
+    passBtn.classList.toggle('hidden', !(iHold && mine.players.length > 1));
     if (mine.state === 'waiting') {
       prompt.textContent = ACT_WAIT_MSG[mine.kind] || '快叫你的朋友一起来玩';
+      prompt.classList.remove('hidden');
+    } else if (mine.kind === 'bb' && mine.ball && mine.ball.state === 'free') {
+      prompt.textContent = '🏀 球落地了，快跑过去捡球！';
       prompt.classList.remove('hidden');
     } else prompt.classList.add('hidden');
     currentZone = null;
     return;
   }
+  shootBtn.classList.add('hidden'); passBtn.classList.add('hidden');
   leave.classList.add('hidden'); prompt.classList.add('hidden');
   currentZone = entered ? zoneNearMe() : null;
   if (!currentZone) { btn.classList.add('hidden'); return; }
@@ -738,6 +744,15 @@ $('btn-activity').onclick = () => {
   send({ type: 'activity_join', zone: currentZone.id });
 };
 $('btn-activity-leave').onclick = leaveActivity;
+$('btn-bb-shoot').onclick = () => send({ type: 'bb_shoot' });
+$('btn-bb-pass').onclick = () => send({ type: 'bb_pass' });
+window.addEventListener('keydown', e => {
+  if (typing() || !entered) return;
+  const mine = myActivity();
+  if (!mine || mine.kind !== 'bb') return;
+  if (e.key === ' ') { e.preventDefault(); send({ type: 'bb_shoot' }); }
+  else if (e.key.toLowerCase() === 'f') send({ type: 'bb_pass' });
+});
 
 /* ---------- 网络 ---------- */
 let ws = null, wsOpen = false, reconnectMs = 1500, connectStartedAt = 0, wakeTimer = null;
@@ -815,7 +830,7 @@ function onMsg(m) {
       lastActUiAt = 0;
       break;
     case 'activity_joined':
-      toast(m.message || '开始打球！动摇杆可以退出');
+      toast(m.message || (m.kind === 'bb' ? '🏀 开始打篮球！' : '开始打球！动摇杆可以退出'));
       lastActUiAt = 0;
       break;
     case 'activity_rejected':
@@ -977,7 +992,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min((now - lastT) / 1000, .05); lastT = now;
   // 活动动画姿态（所有在线玩家一致推算）
-  const actPose = new Map(), actBalls = [];
+  const actPose = new Map(), actBalls = [], bbShooters = new Map();
   activities.forEach(a => {
     const anim = activityAnim(a);
     a.players.forEach(p => {
@@ -985,12 +1000,38 @@ function frame(now) {
       if (pose) actPose.set(p.id, { ...pose, kind: a.kind });
     });
     if (anim.ball) actBalls.push(anim.ball);
+    if (anim.shooter) bbShooters.set(anim.shooter.id, anim.shooter);
+    // 自己投篮结果提示（flight 结束变自由球时）
+    if (a.kind === 'bb' && a.ball && a.ball.state === 'free' && a.ball.lastShot &&
+        a.ball.lastShot.shooter === me.id && a.ball.lastShot.seq !== bbToastSeq) {
+      bbToastSeq = a.ball.lastShot.seq;
+      toast(a.ball.lastShot.score ? '🏀 进了！漂亮！' : '没进，快去抢篮板捡球！');
+    }
   });
   if (entered) {
     const v = inputVec();
     let mine = myActivity();
-    if (mine && (v.x || v.y)) { leaveActivity(); mine = null; } // 动摇杆/按键即退出活动
-    if (mine) { // 位置由活动动画接管
+    // 乒乓/羽毛球动摇杆即退出；篮球手动操作，摇杆就是运球跑动，不退出
+    if (mine && mine.kind !== 'bb' && (v.x || v.y)) { leaveActivity(); mine = null; }
+    if (mine && mine.kind === 'bb') {
+      me.actKind = 'bb'; me.actWait = false;
+      const sh = bbShooters.get(me.id);
+      me.swing = sh ? sh.swing : 0;
+      if (sh) me.dir = sh.dir;
+      me.moving = !sh && !!(v.x || v.y); // 投篮瞬间停下出手
+      if (me.moving) {
+        me.dir = Math.abs(v.x) > Math.abs(v.y) ? (v.x > 0 ? 'right' : 'left') : (v.y > 0 ? 'down' : 'up');
+        const nx = me.x + v.x * SPEED * dt, ny = me.y + v.y * SPEED * dt;
+        if (!M.hits(nx, me.y, 14)) me.x = nx;
+        if (!M.hits(me.x, ny, 14)) me.y = ny;
+        me.walk += dt * 11;
+      }
+      if (wsOpen && now - lastSent > 200 &&
+          (Math.hypot(me.x - lastSentPos.x, me.y - lastSentPos.y) > 2 || me.moving !== lastSentPos.moving)) {
+        send({ type: 'pos', x: Math.round(me.x), y: Math.round(me.y), dir: me.dir, moving: me.moving });
+        lastSent = now; lastSentPos = { x: me.x, y: me.y, moving: me.moving };
+      }
+    } else if (mine) { // 位置由活动动画接管
       const pose = actPose.get(me.id);
       if (pose) {
         me.x = pose.x; me.y = pose.y; me.dir = pose.dir; me.moving = pose.moving;
@@ -1020,12 +1061,15 @@ function frame(now) {
   // 其他玩家：活动中用动画姿态，否则插值平滑
   others.forEach(o => {
     const pose = actPose.get(o.id);
+    const sh = bbShooters.get(o.id);
+    if (sh) { o.swing = sh.swing; o.dir = sh.dir; o.actKind = 'bb'; }
     if (pose) {
       o.x = pose.x; o.y = pose.y; o.tx = pose.x; o.ty = pose.y;
       o.dir = pose.dir; o.moving = pose.moving;
       o.swing = pose.swing; o.actKind = pose.kind; o.actWait = !!pose.wait;
     } else {
-      o.swing = 0; o.actKind = null; o.actWait = false;
+      if (!sh) { o.swing = 0; o.actKind = null; }
+      o.actWait = false;
       const dx = o.tx - o.x, dy = o.ty - o.y;
       o.x += dx * Math.min(1, dt * 10); o.y += dy * Math.min(1, dt * 10);
     }

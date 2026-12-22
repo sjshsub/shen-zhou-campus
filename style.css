@@ -26,6 +26,16 @@ input{font-family:inherit}
 #btn-activity-leave{position:fixed;left:50%;bottom:118px;transform:translateX(-50%);z-index:6;
   background:rgba(192,57,43,.94);color:#fff;font-size:16px;font-weight:700;padding:11px 28px;
   border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.4);white-space:nowrap}
+#btn-bb-shoot{position:fixed;right:20px;bottom:104px;z-index:6;width:84px;height:84px;
+  border-radius:50%;background:radial-gradient(circle at 35% 30%,#f39c4a,#d96a1e 70%);
+  color:#fff;font-size:26px;font-weight:800;line-height:1.05;
+  box-shadow:0 5px 16px rgba(0,0,0,.45);border:3px solid rgba(255,255,255,.75)}
+#btn-bb-shoot span{display:block;font-size:16px}
+#btn-bb-shoot:active{transform:scale(.93)}
+#btn-bb-pass{position:fixed;right:118px;bottom:44px;z-index:6;width:66px;height:66px;
+  border-radius:50%;background:rgba(30,122,70,.95);color:#fff;font-size:16px;font-weight:700;
+  box-shadow:0 5px 16px rgba(0,0,0,.4);border:3px solid rgba(255,255,255,.65)}
+#btn-bb-pass:active{transform:scale(.93)}
 #activity-prompt{position:fixed;left:50%;top:15%;transform:translateX(-50%);z-index:6;
   background:rgba(30,122,70,.94);color:#fff;font-size:16px;font-weight:700;
   padding:11px 22px;border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.35);
