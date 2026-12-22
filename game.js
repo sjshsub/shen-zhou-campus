@@ -39,11 +39,17 @@ function drawAvatar(g, x, y, o) {
   const flip = o.dir === 'left' ? -1 : 1;
   g.save(); g.translate(x, y - bob); g.scale(flip * s, s);
   const R = (rx, ry, w, h, c) => { g.fillStyle = c; g.fillRect(rx, ry, w, h); };
-  // 腿：藏青长裤 + 白边 + 白鞋（走路摆动）
+  // 腿：藏青长裤 + 白边 + 白鞋（走路摆动）；坐姿为大腿平伸+小腿下垂
   const sw = o.walk ? Math.sin(o.walk) * 3 : 0;
-  R(-7 + sw * .4, -14, 6, 12, '#232c4a'); R(1 - sw * .4, -14, 6, 12, '#232c4a');
-  R(-7 + sw * .4, -14, 1.6, 12, '#f4f4f4'); R(5.4 - sw * .4, -14, 1.6, 12, '#f4f4f4');
-  R(-8 + sw * .4, -2.5, 8, 2.5, '#ffffff'); R(0 - sw * .4, -2.5, 8, 2.5, '#ffffff');
+  if (o.pose === 'sit') {
+    R(-7, -15, 6, 6, '#232c4a'); R(1, -15, 6, 6, '#232c4a');          // 大腿
+    R(-7, -10, 5, 9, '#232c4a'); R(2, -10, 5, 9, '#232c4a');          // 小腿
+    R(-8, -2.5, 8, 2.5, '#ffffff'); R(1, -2.5, 8, 2.5, '#ffffff');    // 白鞋
+  } else {
+    R(-7 + sw * .4, -14, 6, 12, '#232c4a'); R(1 - sw * .4, -14, 6, 12, '#232c4a');
+    R(-7 + sw * .4, -14, 1.6, 12, '#f4f4f4'); R(5.4 - sw * .4, -14, 1.6, 12, '#f4f4f4');
+    R(-8 + sw * .4, -2.5, 8, 2.5, '#ffffff'); R(0 - sw * .4, -2.5, 8, 2.5, '#ffffff');
+  }
   // 躯干：白 Polo + 青蓝横条，外套白藏青拼色（两侧+袖）
   R(-8, -30, 16, 17, '#ffffff');
   R(-8, -25, 16, 4.5, '#1aa6b8');                       // 青蓝横条
@@ -75,7 +81,8 @@ buildHairs();
 /* ---------- 玩家与世界状态 ---------- */
 const me = { id: null, secret: sessionStorage.getItem('campus_secret') || '',
   name: '', cohort: '', gender: 'male', hair: 'm1',
-  x: M.SPAWN.x, y: M.SPAWN.y, dir: 'down', walk: 0, moving: false };
+  x: M.SPAWN.x, y: M.SPAWN.y, dir: 'down', walk: 0, moving: false,
+  scene: 'outdoor', pose: null, seat: null };
 const others = new Map(); // id -> {.., tx, ty 目标位置用于插值}
 let notes = [], onlineCount = 0, entered = false;
 const SPEED = 246; // px/s，地图放大1.45倍后略调快（原205 x1.2），免得走太慢
@@ -432,7 +439,26 @@ function drawGround(g, cam) {
 function drawPlayer(g, p, isMe) {
   g.fillStyle = 'rgba(0,0,0,.25)';
   g.beginPath(); g.ellipse(p.x, p.y + 3, 15, 6, 0, 0, 7); g.fill();
-  drawAvatar(g, p.x, p.y, { gender: p.gender, hair: p.hair, dir: p.dir, walk: p.moving ? p.walk : 0, scale: 1.12 });
+  const seat = seatOf(p);
+  if (p.pose === 'lie') { // 躺姿：头在枕头上，身体盖被子
+    const headSide = p.dir === 'left' ? 1 : -1;
+    g.fillStyle = '#4a6b9e';
+    roundRect(g, p.x - 52, p.y - 17, 104, 34, 12); g.fill();           // 被子
+    g.fillStyle = '#5d82b5'; roundRect(g, p.x - 52, p.y - 17, 104, 12, 8); g.fill();
+    g.fillStyle = '#f6cf9f';
+    g.beginPath(); g.arc(p.x + headSide * 58, p.y - 2, 13, 0, 7); g.fill(); // 头
+    g.fillStyle = '#26221f';
+    g.beginPath(); g.arc(p.x + headSide * 62, p.y - 7, 11, Math.PI * .9, Math.PI * 1.9); g.fill(); // 头发
+    g.fillStyle = '#26303a'; g.fillRect(p.x + headSide * 52, p.y - 3, 6, 2); // 闭眼
+    g.font = '15px "PingFang SC","Microsoft YaHei",sans-serif';
+    g.fillStyle = 'rgba(90,120,180,.9)'; g.textAlign = 'center';
+    g.fillText('Z z', p.x + headSide * 58, p.y - 30 - Math.sin(Date.now() / 600) * 3);
+  } else {
+    const eating = seat && seat.action === 'eat';
+    const bobY = eating ? Math.abs(Math.sin(Date.now() / 260)) * 2.4 : 0; // 吃饭头微动
+    drawAvatar(g, p.x, p.y + bobY, { gender: p.gender, hair: p.hair, dir: p.dir,
+      walk: p.moving ? p.walk : 0, scale: 1.12, pose: p.pose });
+  }
   if (p.actKind === 'tt' || p.actKind === 'bd') { // 手持球拍，挥拍时前伸
     const side = p.dir === 'left' ? -1 : 1;
     const ext = 13 + (p.swing || 0) * 15;
@@ -476,6 +502,366 @@ function drawPlayer(g, p, isMe) {
   }
 }
 
+
+/* ---------- 建筑室内：场景绘制与互动 ----------
+   室内布局来自 map-data 的 INTERIORS 配置表（家具/座位/NPC 数据驱动）；
+   场景与座位状态由服务端权威同步，同场景玩家互相可见。 */
+function myLayout() {
+  const ent = M.entranceById(me.scene);
+  return ent ? M.INTERIORS[ent.type] : null;
+}
+function seatOf(p) {
+  if (!p.seat || !p.scene || p.scene === 'outdoor') return null;
+  const ent = M.entranceById(p.scene);
+  const L = ent && M.INTERIORS[ent.type];
+  return L ? L.seats.find(s => s.id === p.seat) || null : null;
+}
+function drawNPC(g, n, now) {
+  g.fillStyle = 'rgba(0,0,0,.25)';
+  g.beginPath(); g.ellipse(n.x, n.y + 3, 15, 6, 0, 0, 7); g.fill();
+  const coat = { teacher:'#3a4a6b', aunt:'#f4f4f4', doctor:'#ffffff',
+                 cashier:'#1f8a80', guard:'#4a5a3a' }[n.role] || '#555';
+  const R = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+  R(n.x - 8, n.y - 16, 7, 14, '#333a4a'); R(n.x + 1, n.y - 16, 7, 14, '#333a4a'); // 腿
+  R(n.x - 10, n.y - 38, 20, 24, coat);                                            // 上衣
+  if (n.role === 'aunt') { R(n.x - 10, n.y - 30, 20, 16, '#7fb3c8'); }            // 围裙
+  if (n.role === 'doctor') { R(n.x - 2, n.y - 34, 4, 12, '#c0392b'); R(n.x - 6, n.y - 30, 12, 4, '#c0392b'); }
+  if (n.role === 'teacher') { // 教鞭
+    g.strokeStyle = '#8a5a3b'; g.lineWidth = 3;
+    g.beginPath(); g.moveTo(n.x + 10, n.y - 24); g.lineTo(n.x + 30, n.y - 44); g.stroke();
+  }
+  R(n.x - 7, n.y - 52, 14, 14, '#f6cf9f');                                        // 头
+  R(n.x - 7.5, n.y - 54, 15, 6, n.role === 'aunt' ? '#ffffff' : '#3a332a');       // 头发/厨师帽
+  if (n.role === 'aunt') R(n.x - 6, n.y - 60, 12, 7, '#ffffff');
+  R(n.x - 4, n.y - 44, 2, 2.6, '#26303a'); R(n.x + 2, n.y - 44, 2, 2.6, '#26303a');
+  // 名字 + 轮换气泡
+  g.font = 'bold 16px "PingFang SC","Microsoft YaHei",sans-serif';
+  const tw = g.measureText(n.name).width + 16;
+  g.fillStyle = 'rgba(90,58,28,.88)';
+  roundRect(g, n.x - tw / 2, n.y - 84, tw, 26, 8); g.fill();
+  g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(n.name, n.x, n.y - 70);
+  const lines = n.lines || [];
+  if (lines.length) {
+    const line = lines[Math.floor(now / 4200 + n.x) % lines.length];
+    g.font = '16px "PingFang SC","Microsoft YaHei",sans-serif';
+    const bw = g.measureText(line).width + 22;
+    g.fillStyle = 'rgba(255,255,255,.96)';
+    roundRect(g, n.x - bw / 2, n.y - 124, bw, 32, 10); g.fill();
+    g.fillStyle = '#26303a'; g.fillText(line, n.x, n.y - 107);
+  }
+}
+function drawFurniture(g, f) {
+  const R = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+  const cx = f.x + f.w / 2, cy = f.y + f.h / 2;
+  if (f.collide !== false) { g.fillStyle = 'rgba(0,0,0,.14)'; g.fillRect(f.x + 4, f.y + 6, f.w, f.h); }
+  switch (f.kind) {
+    case 'blackboard':
+      R(f.x, f.y, f.w, f.h, '#2e5d4b'); g.strokeStyle = '#8a6b4a'; g.lineWidth = 6; g.strokeRect(f.x, f.y, f.w, f.h);
+      g.fillStyle = 'rgba(255,255,255,.92)'; g.font = 'bold 30px "KaiTi","STKaiti",serif';
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText('崇德笃学 · 追求卓越', cx, cy - 16);
+      g.font = '20px "KaiTi","STKaiti",serif'; g.fillStyle = 'rgba(255,255,255,.75)';
+      g.fillText('认真听讲，积极思考', cx, cy + 22); break;
+    case 'slogan':
+      R(f.x, f.y, f.w, f.h, '#fdf3dd'); g.strokeStyle = '#c65a2e'; g.lineWidth = 5; g.strokeRect(f.x, f.y, f.w, f.h);
+      g.fillStyle = '#c0271b'; g.font = 'bold 42px "KaiTi","STKaiti",serif';
+      g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(f.text, cx, cy); break;
+    case 'poster':
+      R(f.x, f.y, f.w, f.h, '#fff7d6'); g.strokeStyle = '#c9a86a'; g.lineWidth = 3; g.strokeRect(f.x, f.y, f.w, f.h);
+      g.fillStyle = '#b03a2a'; g.font = 'bold 22px "PingFang SC","Microsoft YaHei",sans-serif';
+      g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(f.text || '', cx, cy); break;
+    case 'flag':
+      R(f.x, f.y, f.w, f.h, '#d9261c');
+      g.fillStyle = '#ffd23f'; g.beginPath(); g.arc(f.x + 20, f.y + 18, 7, 0, 7); g.fill(); break;
+    case 'notice':
+      R(f.x, f.y, f.w, f.h, '#8a6b4a');
+      for (let i = 0; i < 6; i++)
+        R(f.x + 14 + (i % 3) * 64, f.y + 14 + Math.floor(i / 3) * 50, 50, 38,
+          ['#fff7d6', '#ffe3ec', '#dff3ff'][i % 3]);
+      break;
+    case 'lectern':
+      R(f.x, f.y, f.w, f.h, '#7a5230'); R(f.x, f.y, f.w, 12, '#96683e');
+      R(cx - 26, f.y + 16, 52, 26, '#fdf8ec'); R(cx - 2, f.y + 16, 3, 26, '#c9bfa5'); break; // 课本
+    case 'desk':
+      R(f.x, f.y, f.w, f.h, '#c99a5e'); R(f.x, f.y, f.w, 9, '#e0b878');
+      R(f.x + 10, f.y + f.h - 6, 10, 8, '#8a6b4a'); R(f.x + f.w - 20, f.y + f.h - 6, 10, 8, '#8a6b4a');
+      R(cx - 24, f.y + 13, 48, 28, '#fdf8ec'); R(cx - 1.5, f.y + 13, 3, 28, '#c9bfa5'); // 课本
+      R(cx - 26, f.y + f.h + 12, 52, 30, '#a87c4c'); R(cx - 26, f.y + f.h + 12, 52, 8, '#c99a5e'); // 椅子
+      break;
+    case 'table':
+      R(f.x, f.y, f.w, f.h, '#b8c4c9'); R(f.x, f.y, f.w, 10, '#d3dde1');
+      R(f.x + 8, f.y - 24, f.w - 16, 16, '#8a6b4a'); R(f.x + 8, f.y + f.h + 8, f.w - 16, 16, '#8a6b4a'); // 长凳
+      break;
+    case 'bench':
+      R(f.x, f.y, f.w, f.h, '#a87c4c'); R(f.x, f.y, f.w, 9, '#c99a5e');
+      R(f.x + 10, f.y + f.h - 5, 10, 7, '#7a5a38'); R(f.x + f.w - 20, f.y + f.h - 5, 10, 7, '#7a5a38'); break;
+    case 'bunk': case 'bed': {
+      R(f.x, f.y, f.w, f.h, '#7a8aa0');                                   // 床架
+      R(f.x + 5, f.y + 5, f.w - 10, f.h - 10, '#f2f0e6');                 // 床垫
+      R(f.x + 8, f.y + 10, 34, f.h - 20, '#ffffff');                       // 枕头
+      R(f.x + 48, f.y + 8, f.w - 58, f.h - 16, f.kind === 'bunk' ? '#4a6b9e' : '#7fb3c8'); // 被子
+      if (f.kind === 'bunk') { R(f.x, f.y, f.w, 14, '#5d718c');           // 上铺沿
+        g.strokeStyle = '#5d718c'; g.lineWidth = 4;
+        g.beginPath(); g.moveTo(f.x + f.w - 14, f.y + 14); g.lineTo(f.x + f.w - 14, f.y + f.h); g.stroke(); }
+      break; }
+    case 'wardrobe': case 'cabinet': case 'locker': case 'medicine': case 'fridge': {
+      const body = { wardrobe:'#8a6b4a', cabinet:'#9a7a52', locker:'#7a8aa0',
+                     medicine:'#eef4f2', fridge:'#cfe3ea' }[f.kind];
+      R(f.x, f.y, f.w, f.h, body);
+      const doors = Math.max(2, Math.round(f.w / 72));
+      g.strokeStyle = 'rgba(0,0,0,.28)'; g.lineWidth = 3;
+      for (let i = 0; i < doors; i++) g.strokeRect(f.x + 5 + i * (f.w - 10) / doors, f.y + 5, (f.w - 10) / doors - 4, f.h - 10);
+      if (f.kind === 'medicine') { R(cx - 5, cy - 16, 10, 32, '#c0392b'); R(cx - 16, cy - 5, 32, 10, '#c0392b'); }
+      if (f.kind === 'fridge')
+        for (let i = 0; i < 8; i++) R(f.x + 14 + (i % 4) * 28, f.y + 14 + Math.floor(i / 4) * 30, 16, 22,
+          ['#e07a2a', '#3f9e63', '#c0392b', '#2e6fb0'][i % 4]);
+      break; }
+    case 'shelf': case 'bookshelf': {
+      R(f.x, f.y, f.w, f.h, '#8a6b4a');
+      const vertical = f.h > f.w;
+      const cols = ['#c0392b', '#2e6fb0', '#3f9e63', '#e8b93c', '#8e5aa8', '#e07a2a'];
+      const n = Math.floor((vertical ? f.h : f.w) / 17);
+      for (let i = 0; i < n; i++) {
+        const c = cols[(i * 7 + f.x) % cols.length];
+        if (vertical) R(f.x + 8, f.y + 8 + i * 17, f.w - 16, 12, c);
+        else R(f.x + 8 + i * 17, f.y + 8, 12, f.h - 16, c);
+      }
+      break; }
+    case 'counter': {
+      R(f.x, f.y, f.w, f.h, '#c9bfa5'); R(f.x, f.y, f.w, 14, '#e8e0c8');
+      if (f.windows) for (let i = 0; i < f.windows; i++) {
+        const wx = f.x + (i + .5) * f.w / f.windows;
+        R(wx - 62, f.y + 22, 124, 44, 'rgba(170,215,230,.75)');          // 打饭玻璃窗
+        g.strokeStyle = '#8a94a0'; g.lineWidth = 3; g.strokeRect(wx - 62, f.y + 22, 124, 44);
+        for (let j = 0; j < 3; j++) {                                     // 菜盘
+          g.fillStyle = ['#c96a3a', '#5da24c', '#e8c85a'][(i + j) % 3];
+          g.beginPath(); g.ellipse(wx - 36 + j * 36, f.y + 56, 14, 7, 0, 0, 7); g.fill();
+        }
+      } else { R(cx - 30, f.y + 22, 60, 34, '#3c4652'); R(cx - 20, f.y + 28, 40, 16, '#9fe8b0'); } // 收银机
+      break; }
+    case 'rack': {
+      R(f.x, f.y, f.w, f.h, '#6b7a8a'); R(f.x, f.y, f.w, 10, '#8a9aaa');
+      for (let i = 0; i < 6; i++) {
+        const bx = f.x + 32 + (i % 3) * 62, by = f.y + 38 + Math.floor(i / 3) * 48;
+        if (f.balls === 'racket') {
+          g.strokeStyle = '#d7dde2'; g.lineWidth = 3;
+          g.beginPath(); g.ellipse(bx, by, 15, 20, .4, 0, 7); g.stroke();
+          g.strokeStyle = '#8a5a3b'; g.beginPath(); g.moveTo(bx + 8, by + 16); g.lineTo(bx + 16, by + 30); g.stroke();
+        } else {
+          g.fillStyle = f.balls === 'basket' ? '#e07a2a' : '#ffffff';
+          g.beginPath(); g.arc(bx, by, 17, 0, 7); g.fill();
+          g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = 2;
+          g.beginPath(); g.arc(bx, by, 17, 0, 7); g.stroke();
+          if (f.balls === 'football') { g.fillStyle = '#26303a'; g.beginPath(); g.arc(bx, by, 6, 0, 7); g.fill(); }
+        }
+      }
+      break; }
+    case 'mat': R(f.x, f.y, f.w, f.h, '#4a7ab5'); R(f.x + 10, f.y + 10, f.w - 20, f.h - 20, '#5d8cc4'); break;
+    case 'crates':
+      R(f.x, f.y, f.w, f.h, '#b08a5a');
+      g.strokeStyle = '#8a6b4a'; g.lineWidth = 3;
+      for (let i = 0; i < 3; i++) g.strokeRect(f.x + 8 + i * (f.w - 16) / 3, f.y + 8, (f.w - 16) / 3 - 6, f.h - 16);
+      break;
+    case 'plant':
+      R(cx - 13, f.y + f.h - 24, 26, 22, '#b05a3a');
+      g.fillStyle = '#2f7a38';
+      [[0,-30,20],[-14,-16,15],[14,-16,15]].forEach(p => {
+        g.beginPath(); g.arc(cx + p[0], f.y + f.h - 24 + p[1], p[2], 0, 7); g.fill(); });
+      break;
+    case 'stairs':
+      for (let i = 0; i < 7; i++) R(f.x, f.y + i * (f.h / 7), f.w, f.h / 7 - 3,
+        i % 2 ? '#c9bfa5' : '#dcd2b8');
+      g.strokeStyle = '#8a7a5c'; g.lineWidth = 5;
+      g.beginPath(); g.moveTo(f.x + 8, f.y + f.h); g.lineTo(f.x + 8, f.y); g.stroke(); break;
+    case 'shower': {
+      R(f.x, f.y, f.w, f.h, '#cfe0e6');
+      g.strokeStyle = '#8fb3c0'; g.lineWidth = 4; g.strokeRect(f.x + 3, f.y + 3, f.w - 6, f.h - 6);
+      R(cx - 4, f.y + 10, 8, 26, '#8a94a0');                              // 花洒杆
+      g.fillStyle = '#5d718c'; g.beginPath(); g.ellipse(cx, f.y + 42, 17, 7, 0, 0, 7); g.fill();
+      g.strokeStyle = 'rgba(90,170,220,.65)'; g.lineWidth = 2.4;          // 水线
+      for (let i = -2; i <= 2; i++) {
+        g.beginPath(); g.moveTo(cx + i * 7, f.y + 50); g.lineTo(cx + i * 10, f.y + 108); g.stroke();
+      }
+      g.fillStyle = '#8a94a0'; g.beginPath(); g.arc(cx, f.y + f.h - 18, 8, 0, 7); g.fill(); // 地漏
+      break; }
+    case 'sink': {
+      R(f.x, f.y, f.w, f.h, '#dfe6e8'); R(f.x, f.y, f.w, 10, '#f4f8f9');
+      g.fillStyle = '#ffffff'; g.beginPath(); g.ellipse(cx, cy + 4, f.w * .3, f.h * .3, 0, 0, 7); g.fill();
+      g.strokeStyle = '#aebfc6'; g.lineWidth = 3;
+      g.beginPath(); g.ellipse(cx, cy + 4, f.w * .3, f.h * .3, 0, 0, 7); g.stroke();
+      R(cx - 3, f.y + 4, 6, 16, '#8a94a0');                               // 水龙头
+      g.fillStyle = 'rgba(90,170,220,.8)'; g.fillRect(cx - 2, f.y + 20, 4, 14);
+      break; }
+    case 'stall': {
+      R(f.x, f.y, f.w, f.h, '#e8efec');
+      g.strokeStyle = '#9ab3aa'; g.lineWidth = 4; g.strokeRect(f.x + 3, f.y + 3, f.w - 6, f.h - 6);
+      g.fillStyle = '#ffffff'; g.beginPath(); g.ellipse(cx, f.y + 44, 24, 30, 0, 0, 7); g.fill(); // 马桶
+      R(cx - 24, f.y + 8, 48, 18, '#dfe6e8');
+      R(f.x + 10, f.y + f.h - 34, f.w - 20, 24, '#7fb3a0');               // 隔间门下沿
+      break; }
+    case 'mirror':
+      R(f.x, f.y, f.w, f.h, 'rgba(190,225,240,.85)');
+      g.strokeStyle = '#8a94a0'; g.lineWidth = 3; g.strokeRect(f.x, f.y, f.w, f.h);
+      g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = 5;
+      for (let i = 0; i < 4; i++) {
+        g.beginPath(); g.moveTo(f.x + 60 + i * 140, f.y + f.h - 6);
+        g.lineTo(f.x + 96 + i * 140, f.y + 6); g.stroke();
+      }
+      break;
+    default: R(f.x, f.y, f.w, f.h, '#c9bfa5');
+  }
+}
+function drawInterior(g, L, players, now) {
+  // 地板（棋盘格）+ 墙
+  g.fillStyle = L.wall; g.fillRect(-80, -80, L.w + 160, L.h + 160);
+  const T = 46;
+  for (let tx = 0; tx * T < L.w; tx++) for (let ty = 0; ty * T < L.h; ty++) {
+    g.fillStyle = (tx + ty) % 2 ? L.floor : L.floor2;
+    g.fillRect(tx * T, ty * T, T, T);
+  }
+  g.strokeStyle = L.accent; g.lineWidth = 10; g.strokeRect(30, 30, L.w - 60, L.h - 60);
+  // 北墙窗户
+  for (let i = 0; i < 5; i++) {
+    const wx = 90 + i * (L.w - 180) / 4;
+    g.fillStyle = 'rgba(175,220,240,.9)'; g.fillRect(wx - 44, 6, 88, 26);
+    g.strokeStyle = '#8a94a0'; g.lineWidth = 3; g.strokeRect(wx - 44, 6, 88, 26);
+    g.beginPath(); g.moveTo(wx, 6); g.lineTo(wx, 32); g.stroke();
+  }
+  // 南门（出口）+ 门垫 + 出口牌
+  g.fillStyle = '#5a4632'; g.fillRect(L.w / 2 - 46, L.h - 34, 92, 34);
+  g.fillStyle = '#7a5f42'; g.fillRect(L.w / 2 - 40, L.h - 30, 80, 28);
+  g.fillStyle = 'rgba(120,90,60,.55)'; g.fillRect(L.w / 2 - 58, L.h - 92, 116, 54);
+  g.fillStyle = '#1e7a46'; roundRect(g, L.w / 2 - 42, L.h - 128, 84, 32, 8); g.fill();
+  g.fillStyle = '#fff'; g.font = 'bold 19px "PingFang SC","Microsoft YaHei",sans-serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('出口 ↓', L.w / 2, L.h - 111);
+  // 家具 / NPC / 玩家按底边 y 排序（遮挡关系）
+  const items = L.furniture.map(f => ({ y: f.y + f.h, f }))
+    .concat(L.npcs.map(n => ({ y: n.y, npc: n })))
+    .concat(players.map(p => ({ y: p.y, p })))
+    .sort((a, b) => a.y - b.y);
+  items.forEach(it => {
+    if (it.f) drawFurniture(g, it.f);
+    else if (it.npc) drawNPC(g, it.npc, now);
+    else drawPlayer(g, it.p, it.p === me);
+  });
+  // 吃饭餐盘+热气 / 看书书本（在人物之上）
+  players.forEach(p => {
+    const seat = seatOf(p);
+    if (!seat) return;
+    const fx = p.x, fy = p.y + (seat.dir === 'down' ? 34 : -34);
+    if (seat.action === 'eat') {
+      g.fillStyle = '#d7dde2'; roundRect(g, fx - 30, fy - 16, 60, 32, 6); g.fill();
+      g.fillStyle = '#ffffff'; g.beginPath(); g.ellipse(fx - 13, fy, 13, 9, 0, 0, 7); g.fill();
+      g.fillStyle = '#c96a3a'; g.beginPath(); g.ellipse(fx + 14, fy - 3, 11, 8, 0, 0, 7); g.fill();
+      g.fillStyle = '#5da24c'; g.beginPath(); g.ellipse(fx + 14, fy + 8, 10, 6, 0, 0, 7); g.fill();
+      g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 2.4;        // 热气
+      for (let i = -1; i <= 1; i++) {
+        const ph = (now / 700 + i * .4) % 1;
+        g.beginPath();
+        g.moveTo(fx + i * 12, fy - 18 - ph * 16);
+        g.quadraticCurveTo(fx + i * 12 + 5, fy - 26 - ph * 16, fx + i * 12, fy - 34 - ph * 16);
+        g.stroke();
+      }
+    } else if (seat.action === 'read' || seat.action === 'study') {
+      g.fillStyle = '#fdf8ec'; roundRect(g, fx - 24, fy - 15, 48, 30, 3); g.fill();
+      g.strokeStyle = '#c9bfa5'; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(fx, fy - 15); g.lineTo(fx, fy + 15); g.stroke();
+    }
+  });
+}
+function drawEntranceDoors(g) {
+  M.ENTRANCES.forEach(e => {
+    const near = entered && me.scene === 'outdoor' &&
+      Math.hypot(me.x - e.doorX, me.y - e.doorY) <= 120;
+    g.fillStyle = near ? '#8a5a2e' : '#5a3d28';
+    g.fillRect(e.doorX - 19, e.doorY - 38, 38, 38);
+    g.fillStyle = 'rgba(255,255,255,.16)'; g.fillRect(e.doorX - 19, e.doorY - 38, 38, 6);
+    g.fillStyle = '#e8b93c'; g.beginPath(); g.arc(e.doorX + 11, e.doorY - 18, 3.4, 0, 7); g.fill();
+    g.fillStyle = 'rgba(90,70,50,.5)'; g.fillRect(e.doorX - 30, e.doorY, 60, 12); // 门前台阶
+    if (near) {
+      g.strokeStyle = 'rgba(255,210,63,.9)'; g.lineWidth = 3;
+      roundRect(g, e.doorX - 24, e.doorY - 44, 48, 50, 7); g.stroke();
+    }
+  });
+}
+/* 室内/门口按钮 */
+let currentEntrance = null, currentSeat = null, lastSceneUiAt = 0;
+function updateSceneUI(now) {
+  if (now - lastSceneUiAt < 120) return;
+  lastSceneUiAt = now;
+  const enterBtn = $('btn-enter-building'), exitBtn = $('btn-exit-building'),
+        seatBtn = $('btn-seat'), sceneLabel = $('scene-label');
+  if (!entered) {
+    enterBtn.classList.add('hidden'); exitBtn.classList.add('hidden');
+    seatBtn.classList.add('hidden'); sceneLabel.classList.add('hidden');
+    return;
+  }
+  if (me.scene === 'outdoor') {
+    exitBtn.classList.add('hidden'); seatBtn.classList.add('hidden');
+    sceneLabel.classList.add('hidden');
+    $('minimap').classList.remove('hidden');
+    currentEntrance = myActivity() ? null : M.ENTRANCES.find(e =>
+      Math.hypot(me.x - e.doorX, me.y - e.doorY) <= 110) || null;
+    if (currentEntrance) {
+      enterBtn.textContent = '进入' + currentEntrance.label;
+      enterBtn.classList.remove('hidden');
+    } else enterBtn.classList.add('hidden');
+    currentSeat = null;
+    return;
+  }
+  enterBtn.classList.add('hidden');
+  $('minimap').classList.add('hidden');
+  const ent = M.entranceById(me.scene), L = myLayout();
+  sceneLabel.textContent = ent ? ent.label + ' · 室内' : '室内';
+  sceneLabel.classList.remove('hidden');
+  exitBtn.classList.toggle('hidden',
+    !(L && Math.hypot(me.x - L.exit.x, me.y - L.exit.y) <= L.exit.r));
+  if (me.seat) {
+    const seat = seatOf(me);
+    seatBtn.textContent = seat && seat.pose === 'lie' ? '起床' : '站起来';
+    seatBtn.classList.remove('hidden');
+    currentSeat = null;
+    return;
+  }
+  const taken = new Set();
+  others.forEach(o => { if (o.scene === me.scene && o.seat) taken.add(o.seat); });
+  let best = null, bd = 1e9;
+  (L ? L.seats : []).forEach(s => {
+    const d = Math.hypot(me.x - s.x, me.y - s.y);
+    if (d <= 92 && d < bd) { bd = d; best = s; }
+  });
+  currentSeat = best;
+  if (best) {
+    seatBtn.textContent = taken.has(best.id) ? '座位有人了' : best.label;
+    seatBtn.classList.remove('hidden');
+  } else seatBtn.classList.add('hidden');
+}
+function fadeTo(fn) {
+  const fade = $('fade');
+  fade.classList.add('on');
+  setTimeout(() => { fn(); setTimeout(() => fade.classList.remove('on'), 260); }, 250);
+}
+$('btn-enter-building').onclick = () => {
+  if (!currentEntrance) return;
+  if (!wsOpen) return toast('还没连上服务器，稍等一下');
+  const id = currentEntrance.id;
+  fadeTo(() => send({ type: 'scene_enter', building: id }));
+};
+$('btn-exit-building').onclick = () => {
+  if (!wsOpen) return toast('还没连上服务器，稍等一下');
+  fadeTo(() => send({ type: 'scene_exit' }));
+};
+$('btn-seat').onclick = () => {
+  if (!wsOpen) return toast('还没连上服务器，稍等一下');
+  if (me.seat) { send({ type: 'seat_leave' }); return; }
+  if (!currentSeat) return;
+  const taken = [...others.values()].some(o => o.scene === me.scene && o.seat === currentSeat.id);
+  if (taken) return toast('这个座位有人了，换一个吧');
+  send({ type: 'seat_use', seat: currentSeat.id });
+};
+
+
 /* ---------- 小地图 ---------- */
 const mm = $('minimap').getContext('2d');
 function drawMinimap() {
@@ -489,7 +875,8 @@ function drawMinimap() {
   mm.fillStyle = '#fff'; mm.strokeStyle = '#e8b93c'; mm.lineWidth = 1.6; // 陶行知雕像标记
   mm.beginPath(); mm.arc(M.STATUE.cx * sx, M.STATUE.baseY * sy, 3.2, 0, 7); mm.fill(); mm.stroke();
   mm.fillStyle = '#ffd23f';
-  others.forEach(p => { mm.beginPath(); mm.arc(p.x * sx, p.y * sy, 2.4, 0, 7); mm.fill(); });
+  others.forEach(p => { if (p.scene && p.scene !== 'outdoor') return;
+    mm.beginPath(); mm.arc(p.x * sx, p.y * sy, 2.4, 0, 7); mm.fill(); });
   mm.fillStyle = '#fff'; mm.strokeStyle = '#c0392b'; mm.lineWidth = 2;
   mm.beginPath(); mm.arc(me.x * sx, me.y * sy, 4, 0, 7); mm.fill(); mm.stroke();
 }
@@ -699,7 +1086,14 @@ function updateActivityUI(now) {
   lastActUiAt = now;
   const btn = $('btn-activity'), leave = $('btn-activity-leave'), prompt = $('activity-prompt');
   const shootBtn = $('btn-bb-shoot'), passBtn = $('btn-bb-pass');
-  const mine = entered ? myActivity() : null;
+  const mine = entered && me.scene === 'outdoor' ? myActivity() : null;
+  if (entered && me.scene !== 'outdoor') {
+    btn.classList.add('hidden'); leave.classList.add('hidden');
+    prompt.classList.add('hidden');
+    $('btn-bb-shoot').classList.add('hidden'); $('btn-bb-pass').classList.add('hidden');
+    currentZone = null;
+    return;
+  }
   if (mine) {
     btn.classList.add('hidden'); leave.classList.remove('hidden');
     const iHold = mine.kind === 'bb' && mine.ball && mine.ball.holder === me.id &&
@@ -810,10 +1204,37 @@ function onMsg(m) {
       onlineCount = m.online; setOnline(); break;
     case 'player_left':
       others.delete(m.id); onlineCount = m.online; setOnline(); break;
+    case 'scene_changed':
+      me.scene = m.scene; me.x = m.x; me.y = m.y;
+      me.pose = null; me.seat = null; me.moving = false;
+      lastSentPos = { x: -1, y: -1 }; lastSceneUiAt = 0; lastActUiAt = 0;
+      toast(m.scene === 'outdoor' ? '回到室外啦' : '进入' + (m.label || '室内'));
+      break;
+    case 'scene_rejected':
+      $('fade').classList.remove('on');
+      toast(m.reason || '进不去'); break;
+    case 'player_scene': {
+      const o = m.id === me.id ? me : others.get(m.id);
+      if (o) { o.scene = m.scene; o.pose = m.pose; o.seat = m.seat;
+        if (o !== me) { o.x = m.x; o.y = m.y; o.tx = m.x; o.ty = m.y; o.dir = m.dir; o.moving = false; } }
+      lastSceneUiAt = 0;
+      break; }
+    case 'seat_changed':
+      me.seat = m.seat; me.pose = m.pose; me.x = m.x; me.y = m.y; me.dir = m.dir;
+      me.moving = false; lastSceneUiAt = 0;
+      toast(m.action === 'eat' ? '开饭啦 🍚' : m.action === 'listen' ? '坐好，开始听课 📖'
+        : m.action === 'read' ? '坐下看书 📚' : m.pose === 'lie' ? '躺下休息一会儿' : '坐下啦');
+      break;
+    case 'seat_left':
+      me.seat = null; me.pose = null; me.x = m.x; me.y = m.y;
+      lastSentPos = { x: -1, y: -1 }; lastSceneUiAt = 0;
+      break;
     case 'positions':
       (m.players || []).forEach(p => {
         const o = others.get(p.id); if (!o) return;
         o.tx = p.x; o.ty = p.y; o.dir = p.dir; o.moving = p.moving;
+        if (p.scene) o.scene = p.scene;
+        o.pose = p.pose || null; o.seat = p.seat || null;
       }); break;
     case 'chat': {
       addChat(m);
@@ -871,7 +1292,8 @@ function sendChat() {
 $('chat-send').onclick = sendChat;
 $('chat-input').addEventListener('keydown', e => { if (e.key === 'Enter') sendChat(); });
 
-function nearWall() { return Math.hypot(me.x - M.WALL.cx, me.y - M.WALL.cy) <= M.WALL.radius; }
+function nearWall() { return me.scene === 'outdoor' &&
+  Math.hypot(me.x - M.WALL.cx, me.y - M.WALL.cy) <= M.WALL.radius; }
 let pendingImage = null;   // 已压缩、待随留言发送的图片 data URL
 function validImage(u) {
   return typeof u === 'string' && u.length <= 300000 &&
@@ -1010,6 +1432,29 @@ function frame(now) {
   });
   if (entered) {
     const v = inputVec();
+    if (me.scene !== 'outdoor') {
+      // 室内：坐/躺时动摇杆先站起来，再自由走动（家具碰撞）
+      if (me.seat && (v.x || v.y)) {
+        const seat = seatOf(me);
+        send({ type: 'seat_leave' });
+        if (seat) { me.x = seat.standX; me.y = seat.standY; }
+        me.seat = null; me.pose = null; lastSentPos = { x: -1, y: -1 }; lastSceneUiAt = 0;
+      }
+      me.swing = 0; me.actKind = null; me.actWait = false;
+      me.moving = !me.seat && !!(v.x || v.y);
+      if (me.moving) {
+        me.dir = Math.abs(v.x) > Math.abs(v.y) ? (v.x > 0 ? 'right' : 'left') : (v.y > 0 ? 'down' : 'up');
+        const nx = me.x + v.x * SPEED * dt, ny = me.y + v.y * SPEED * dt;
+        if (!M.interiorHits(me.scene, nx, me.y, 14)) me.x = nx;
+        if (!M.interiorHits(me.scene, me.x, ny, 14)) me.y = ny;
+        me.walk += dt * 11;
+      }
+      if (wsOpen && now - lastSent > 200 &&
+          (Math.hypot(me.x - lastSentPos.x, me.y - lastSentPos.y) > 2 || me.moving !== lastSentPos.moving)) {
+        send({ type: 'pos', x: Math.round(me.x), y: Math.round(me.y), dir: me.dir, moving: me.moving });
+        lastSent = now; lastSentPos = { x: me.x, y: me.y, moving: me.moving };
+      }
+    } else {
     let mine = myActivity();
     // 乒乓/羽毛球动摇杆即退出；篮球手动操作，摇杆就是运球跑动，不退出
     if (mine && mine.kind !== 'bb' && (v.x || v.y)) { leaveActivity(); mine = null; }
@@ -1055,8 +1500,10 @@ function frame(now) {
         lastSent = now; lastSentPos = { x: me.x, y: me.y, moving: me.moving };
       }
     }
+    }
     $('btn-note').classList.toggle('hidden', !nearWall());
     updateActivityUI(now);
+    updateSceneUI(now);
   }
   // 其他玩家：活动中用动画姿态，否则插值平滑
   others.forEach(o => {
@@ -1075,27 +1522,38 @@ function frame(now) {
     }
     if (o.moving) o.walk = (o.walk || 0) + dt * 11;
   });
-  // 镜头跟随
+  // 镜头跟随（室外大世界 / 室内房间，房间比屏幕小时居中）
   const zoom = Math.max(.62, Math.min(1.05, Math.min(VW, VH) / 760));
+  const layout = entered && me.scene !== 'outdoor' ? myLayout() : null;
+  const worldW = layout ? layout.w : M.WORLD.w;
+  const worldH = layout ? layout.h : M.WORLD.h;
   const cam = { zoom,
-    x: Math.max(0, Math.min(M.WORLD.w - VW / zoom, me.x - VW / zoom / 2)),
-    y: Math.max(0, Math.min(M.WORLD.h - VH / zoom, me.y - VH / zoom / 2)) };
-  if (VW / zoom >= M.WORLD.w) cam.x = (M.WORLD.w - VW / zoom) / 2;
-  if (VH / zoom >= M.WORLD.h) cam.y = (M.WORLD.h - VH / zoom) / 2;
+    x: Math.max(0, Math.min(worldW - VW / zoom, me.x - VW / zoom / 2)),
+    y: Math.max(0, Math.min(worldH - VH / zoom, me.y - VH / zoom / 2)) };
+  if (VW / zoom >= worldW) cam.x = (worldW - VW / zoom) / 2;
+  if (VH / zoom >= worldH) cam.y = (worldH - VH / zoom) / 2;
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  ctx.fillStyle = '#3d6b35'; ctx.fillRect(0, 0, VW, VH);
+  ctx.fillStyle = layout ? '#2c2620' : '#3d6b35'; ctx.fillRect(0, 0, VW, VH);
   ctx.translate(-cam.x * zoom, -cam.y * zoom); ctx.scale(zoom, zoom);
-  drawGround(ctx, cam);
-  const drawables = [...M.BUILDINGS].sort((a, b) => (a.y + a.h) - (b.y + b.h));
-  drawables.forEach(b => drawBuilding(ctx, b));
-  drawGate(ctx);
-  // 人物与雕像按 y 排序：站在雕像北边的人会被雕像挡住，南边的人在雕像前
-  const sorted = [...others.values(), ...(entered ? [me] : [])]
-    .map(p => ({ y: p.y, p })).concat([{ y: M.STATUE.baseY, statue: true }])
-    .sort((a, b) => a.y - b.y);
-  sorted.forEach(it => it.statue ? drawStatue(ctx) : drawPlayer(ctx, it.p, it.p === me));
-  actBalls.forEach(b => drawBall(ctx, b));
-  if (entered) drawMinimap();
+  if (layout) {
+    const inPlayers = [...others.values()].filter(o => o.scene === me.scene);
+    if (entered) inPlayers.push(me);
+    drawInterior(ctx, layout, inPlayers, now);
+  } else {
+    drawGround(ctx, cam);
+    const drawables = [...M.BUILDINGS].sort((a, b) => (a.y + a.h) - (b.y + b.h));
+    drawables.forEach(b => drawBuilding(ctx, b));
+    drawGate(ctx);
+    drawEntranceDoors(ctx);
+    // 人物与雕像按 y 排序：站在雕像北边的人会被雕像挡住，南边的人在雕像前
+    const outOthers = [...others.values()].filter(o => !o.scene || o.scene === 'outdoor');
+    const sorted = [...outOthers, ...(entered ? [me] : [])]
+      .map(p => ({ y: p.y, p })).concat([{ y: M.STATUE.baseY, statue: true }])
+      .sort((a, b) => a.y - b.y);
+    sorted.forEach(it => it.statue ? drawStatue(ctx) : drawPlayer(ctx, it.p, it.p === me));
+    actBalls.forEach(b => drawBall(ctx, b));
+    if (entered) drawMinimap();
+  }
 }
 requestAnimationFrame(frame);
 

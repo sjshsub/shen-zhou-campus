@@ -90,7 +90,24 @@ const validImage = u => typeof u === 'string' && u.length <= 300000 &&
   /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(u);
 const pub = p => ({ id: p.id, name: p.name, cohort: p.cohort, gender: p.gender,
   hair: p.hair, x: Math.round(p.x), y: Math.round(p.y), dir: p.dir, moving: p.moving,
-  activity: p.activity || null });
+  activity: p.activity || null, scene: p.scene || 'outdoor',
+  pose: p.pose || null, seat: p.seat || null });
+
+/* ---------- 建筑室内：场景与座位（服务端权威） ----------
+   scene='outdoor' 或入口 id（每栋建筑独立场景，连通长楼两段分开）；
+   室内坐标为该室内布局坐标系，与室外互不可见（客户端按 scene 过滤）；
+   座位一人一座，seatTaken 记录占用，断线/出门/站起时释放。 */
+const seatTaken = new Map(); // `${scene}/${seatId}` -> playerId
+function freeSeat(p) {
+  if (p.seat && seatTaken.get(p.scene + '/' + p.seat) === p.id)
+    seatTaken.delete(p.scene + '/' + p.seat);
+  p.seat = null; p.pose = null;
+}
+function broadcastScene(p) {
+  broadcast({ type: 'player_scene', id: p.id, scene: p.scene,
+    x: Math.round(p.x), y: Math.round(p.y), dir: p.dir, moving: false,
+    pose: p.pose || null, seat: p.seat || null });
+}
 
 /* ---------- 互动运动（乒乓球/篮球/羽毛球）服务端权威状态 ----------
    每区独立：tt/bd 需2人（1人等待，2人开打），动画由 seed+startedAt 确定性推算；
@@ -174,7 +191,8 @@ const dirty = new Set();
 setInterval(() => {
   if (!dirty.size) return;
   const list = [...dirty].map(id => players.get(id)).filter(Boolean)
-    .map(p => ({ id: p.id, x: Math.round(p.x), y: Math.round(p.y), dir: p.dir, moving: p.moving }));
+    .map(p => ({ id: p.id, x: Math.round(p.x), y: Math.round(p.y), dir: p.dir, moving: p.moving,
+      scene: p.scene || 'outdoor', pose: p.pose || null, seat: p.seat || null }));
   dirty.clear();
   if (list.length) broadcast({ type: 'positions', players: list });
 }, 200);
@@ -194,12 +212,13 @@ wss.on('connection', ws => {
       let secret = id ? m.secret : crypto.randomBytes(24).toString('hex');
       if (!id) id = crypto.randomBytes(8).toString('hex');
       const old = players.get(id);
-      if (old && old.ws !== ws) { actLeave(old, true); try { old.ws.close(); } catch (e) {} }
+      if (old && old.ws !== ws) { actLeave(old, true); freeSeat(old); try { old.ws.close(); } catch (e) {} }
       me = { id, secret, ws, name, cohort,
         gender: m.gender === 'female' ? 'female' : 'male',
         hair: /^[mf][1-4]$/.test(m.hair || '') ? m.hair : 'm1',
         x: M.SPAWN.x + (Math.random() * 60 - 30), y: M.SPAWN.y,
         dir: 'up', moving: false, activity: null,
+        scene: 'outdoor', pose: null, seat: null, returnX: 0, returnY: 0,
         lastPosAt: Date.now(), lastChatAt: 0, lastNoteAt: 0 };
       players.set(id, me); bySecret.set(secret, id);
       send({ type: 'welcome', id, secret, online: players.size, serverNow: Date.now(),
@@ -209,10 +228,79 @@ wss.on('connection', ws => {
       return;
     }
     if (!me) return; // 未 join 的连接不能做任何事（聊天/留言都以连接身份为准，忽略客户端自报 id）
+    if (m.type === 'scene_enter') {
+      const ent = M.entranceById(String(m.building || ''));
+      const reject = reason => send({ type: 'scene_rejected', reason });
+      if (!ent) return reject('这栋建筑进不去');
+      if (me.scene !== 'outdoor') return reject('你已经在室内了，先出去再进');
+      if (me.activity) return reject('先退出活动再进建筑');
+      // 距离校验用服务端记录的位置，必须走到门口
+      if (Math.hypot(me.x - ent.doorX, me.y - ent.doorY) > 120)
+        return reject('要走到' + ent.label + '门口才能进去');
+      const L = M.INTERIORS[ent.type];
+      me.returnX = me.x; me.returnY = me.y; // 出门回原位置
+      me.scene = ent.id; me.x = L.spawn.x; me.y = L.spawn.y;
+      me.dir = 'up'; me.moving = false; me.pose = null; me.seat = null;
+      me.lastPosAt = Date.now();
+      send({ type: 'scene_changed', scene: me.scene, label: ent.label,
+        x: Math.round(me.x), y: Math.round(me.y) });
+      broadcastScene(me);
+      return;
+    }
+    if (m.type === 'scene_exit') {
+      if (me.scene === 'outdoor') return;
+      const ent = M.entranceById(me.scene);
+      const L = ent && M.INTERIORS[ent.type];
+      if (!L) return;
+      if (Math.hypot(me.x - L.exit.x, me.y - L.exit.y) > L.exit.r + 30)
+        return send({ type: 'scene_rejected', reason: '走到门口（下方）才能出去' });
+      freeSeat(me);
+      me.scene = 'outdoor'; me.x = me.returnX; me.y = me.returnY;
+      me.dir = 'down'; me.moving = false; me.lastPosAt = Date.now();
+      send({ type: 'scene_changed', scene: 'outdoor', label: null,
+        x: Math.round(me.x), y: Math.round(me.y) });
+      broadcastScene(me);
+      return;
+    }
+    if (m.type === 'seat_use') {
+      const ent = M.entranceById(me.scene);
+      const L = ent && M.INTERIORS[ent.type];
+      const reject = reason => send({ type: 'scene_rejected', reason });
+      if (!L) return reject('先进入建筑再坐下');
+      const seat = L.seats.find(st => st.id === String(m.seat || ''));
+      if (!seat) return reject('没有这个座位');
+      if (me.seat === seat.id) return reject('你已经坐在这里了');
+      const taker = seatTaken.get(me.scene + '/' + seat.id);
+      if (taker && taker !== me.id) return reject('这个座位有人了，换一个吧');
+      if (Math.hypot(me.x - seat.x, me.y - seat.y) > 95)
+        return reject('走近一点再坐下');
+      freeSeat(me);
+      seatTaken.set(me.scene + '/' + seat.id, me.id);
+      me.seat = seat.id; me.pose = seat.pose;
+      me.x = seat.x; me.y = seat.y; me.dir = seat.dir; me.moving = false;
+      me.lastPosAt = Date.now();
+      send({ type: 'seat_changed', seat: seat.id, pose: seat.pose, action: seat.action,
+        x: Math.round(me.x), y: Math.round(me.y), dir: me.dir });
+      broadcastScene(me);
+      return;
+    }
+    if (m.type === 'seat_leave') {
+      if (!me.seat) return;
+      const ent = M.entranceById(me.scene);
+      const L = ent && M.INTERIORS[ent.type];
+      const seat = L && L.seats.find(st => st.id === me.seat);
+      freeSeat(me);
+      if (seat) { me.x = seat.standX; me.y = seat.standY; }
+      me.moving = false; me.lastPosAt = Date.now();
+      send({ type: 'seat_left', x: Math.round(me.x), y: Math.round(me.y) });
+      broadcastScene(me);
+      return;
+    }
     if (m.type === 'activity_join') {
       const z = M.zoneById(String(m.zone || ''));
       const reject = reason => send({ type: 'activity_rejected', zone: m.zone, reason });
       if (!z) return reject('没有这个活动区');
+      if (me.scene !== 'outdoor') return reject('活动在室外，先出去再来');
       if (me.activity === z.id) return reject('你已经在这里了');
       if (me.activity) return reject('你已经在参加一个活动了，先退出再来');
       // 距离校验用服务端记录的位置，防冒充/远程加入
@@ -314,6 +402,20 @@ wss.on('connection', ws => {
     if (m.type === 'pos') {
       const x = Number(m.x), y = Number(m.y);
       if (!isFinite(x) || !isFinite(y)) return;
+      if (me.scene !== 'outdoor') {
+        // 室内移动：坐/躺时不接受位置上报（动摇杆由客户端先发 seat_leave 站起）
+        if (me.seat) return send({ type: 'correction', x: Math.round(me.x), y: Math.round(me.y) });
+        const nowI = Date.now(), dtI = Math.max((nowI - me.lastPosAt) / 1000, .05);
+        if (Math.hypot(x - me.x, y - me.y) > MAX_SPEED * dtI + 40 ||
+            M.interiorHits(me.scene, x, y, 14)) {
+          return send({ type: 'correction', x: Math.round(me.x), y: Math.round(me.y) });
+        }
+        me.x = x; me.y = y; me.lastPosAt = nowI;
+        me.dir = ['up','down','left','right'].includes(m.dir) ? m.dir : me.dir;
+        me.moving = !!m.moving;
+        dirty.add(me.id);
+        return;
+      }
       if (me.activity) {
         const a = activities.get(me.activity);
         const z = M.zoneById(me.activity);
@@ -374,6 +476,8 @@ wss.on('connection', ws => {
       if (!text && !image) return send({ type: 'note_rejected', reason: '留言不能为空' });
       if (Date.now() - me.lastNoteAt < 5000)
         return send({ type: 'note_rejected', reason: '留言太频繁，稍等几秒' });
+      if (me.scene !== 'outdoor')
+        return send({ type: 'note_rejected', reason: '留言墙在大门旁，先出去再留言' });
       // 服务端校验：必须站在留言墙边（用服务端记录的位置，客户端改不了）
       if (Math.hypot(me.x - M.WALL.cx, me.y - M.WALL.cy) > M.WALL.radius)
         return send({ type: 'note_rejected', reason: '要走到大门旁的留言墙边才能留言' });
@@ -390,7 +494,7 @@ wss.on('connection', ws => {
   });
   ws.on('close', () => {
     if (me && players.get(me.id) === me) {
-      actLeave(me, true); // 断线自动退出活动
+      actLeave(me, true); freeSeat(me); // 断线自动退出活动、释放座位
       players.delete(me.id);
       broadcast({ type: 'player_left', id: me.id, online: players.size });
       broadcastActs();

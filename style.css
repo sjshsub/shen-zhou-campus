@@ -207,3 +207,20 @@ input{font-family:inherit}
   .splash-poster{transition:none}
   .splash-line{transform:scaleX(1)}
 }
+
+/* 建筑室内 */
+#btn-enter-building{position:fixed;left:50%;bottom:182px;transform:translateX(-50%);z-index:6;
+  background:#274b73;color:#fff;font-size:17px;font-weight:700;padding:12px 30px;
+  border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.4);white-space:nowrap}
+#btn-exit-building{position:fixed;left:50%;bottom:182px;transform:translateX(-50%);z-index:6;
+  background:rgba(39,75,115,.95);color:#fff;font-size:16px;font-weight:700;padding:11px 28px;
+  border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.4);white-space:nowrap}
+#btn-seat{position:fixed;left:50%;bottom:118px;transform:translateX(-50%);z-index:6;
+  background:#1e7a46;color:#fff;font-size:17px;font-weight:700;padding:12px 30px;
+  border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.4);white-space:nowrap}
+#scene-label{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:5;
+  background:rgba(10,25,45,.85);color:#fff;font-size:16px;font-weight:700;
+  padding:9px 22px;border-radius:999px;pointer-events:none;white-space:nowrap}
+#fade{position:fixed;inset:0;background:#0a1420;opacity:0;pointer-events:none;
+  transition:opacity .24s ease;z-index:30}
+#fade.on{opacity:1}

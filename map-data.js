@@ -41,9 +41,12 @@
     // 南区西北：食堂（红顶）+ 超市
     building({ id:'canteen', label:'食堂', cx:415, cy:1560, w:470, h:400, floors:2, roof:'#c0452f', facade:'#f7e8d4' }),
     building({ id:'market', label:'超市', cx:845, cy:1354, w:290, h:132, floors:1, roof:'#1f8a80', facade:'#f3e6cf' }),
-    // 西墙长条厕所 + 西南医务室
+    // 食堂南边：洗澡间·水房（卫星图：食堂与西南教学楼之间，西邻厕所）
+    building({ id:'bathhouse', label:'洗澡间·水房', cx:415, cy:1955, w:430, h:125, floors:1, roof:'#3d8fa8', facade:'#eef4f2' }),
+    // 西墙长条厕所
     building({ id:'wc-west', label:'厕所', cx:97, cy:1730, w:62, h:460, floors:1, roof:'#8b97a5', facade:'#eef0ea' }),
-    building({ id:'clinic', label:'医务室', cx:235, cy:2695, w:210, h:150, floors:1, roof:'#5b8c5a', facade:'#f3e6cf' }),
+    // 医务室旧址：藏书室西北侧草坪小楼（用户站位，藏书室北端以西、宿舍楼以西）
+    building({ id:'clinic', label:'医务室旧址', cx:1245, cy:1300, w:140, h:120, floors:1, roof:'#5b8c5a', facade:'#f3e6cf' }),
     // 东侧两栋学生宿舍：5层，长度仍大于老师宿舍
     building({ id:'dorm-a', label:'宿舍楼', cx:1715, cy:1418, w:630, h:176, floors:5, roof:'#66788f', facade:'#f6ead2' }),
     building({ id:'dorm-b', label:'宿舍楼', cx:1715, cy:1678, w:630, h:176, floors:5, roof:'#66788f', facade:'#f6ead2' }),
@@ -160,9 +163,207 @@
     }
     return false;
   }
+
+  /* ---------- 建筑室内（数据驱动：布局配置表，前端绘制 + 服务端校验共用） ----------
+     每栋可进入建筑南侧中部设门（连通长楼西段教学楼/东段宿舍楼各一扇门，
+     两个独立场景）；室内为独立像素俯视场景，家具矩形即碰撞，
+     座位点可坐/躺（一人一座，服务端占用校验），NPC 带轮换讲课/招呼气泡。 */
+  var INTERIOR_TYPES = {
+    classroom: { label:'教室', w:980, h:660, floor:'#dcc79e', floor2:'#d0b98c', wall:'#f4ecd6', accent:'#2e5d4b' },
+    canteen:   { label:'食堂', w:1020, h:680, floor:'#e8ddc8', floor2:'#dccfb2', wall:'#f7efdc', accent:'#c0452f' },
+    dorm:      { label:'宿舍', w:900, h:620, floor:'#d8c2a0', floor2:'#cbb28c', wall:'#f2e8d2', accent:'#66788f' },
+    market:    { label:'超市', w:940, h:640, floor:'#e3e8ea', floor2:'#d2dade', wall:'#eef4f2', accent:'#1f8a80' },
+    library:   { label:'藏书室', w:940, h:640, floor:'#d9c096', floor2:'#cbae7e', wall:'#f0e4c8', accent:'#8a6b4a' },
+    bookstore: { label:'书店', w:800, h:580, floor:'#e0cda6', floor2:'#d2ba8e', wall:'#f4ead2', accent:'#c98a2d' },
+    clinic:    { label:'医务室', w:800, h:580, floor:'#e6efec', floor2:'#d4e2dc', wall:'#f2f7f4', accent:'#5b8c5a' },
+    hall:      { label:'主楼大厅', w:1020, h:660, floor:'#e9dfc6', floor2:'#dbcdaa', wall:'#f8f1de', accent:'#e8732a' },
+    equipment: { label:'器材室·更衣室', w:900, h:620, floor:'#d5d8d2', floor2:'#c2c7c0', wall:'#ecefe8', accent:'#7a8aa0' },
+    bath:      { label:'洗澡间·水房', w:940, h:620, floor:'#d7e6ea', floor2:'#c2d8de', wall:'#eaf3f5', accent:'#3d8fa8' },
+    toilet:    { label:'厕所', w:800, h:580, floor:'#e2e8e6', floor2:'#cfdad6', wall:'#eef3f1', accent:'#8b97a5' },
+    guard:     { label:'门卫室', w:680, h:520, floor:'#dcc7a4', floor2:'#cdb48e', wall:'#f2e8d2', accent:'#a8432f' }
+  };
+  function buildInterior(type) {
+    var t = INTERIOR_TYPES[type];
+    var L = { type:type, label:t.label, w:t.w, h:t.h, floor:t.floor, floor2:t.floor2,
+      wall:t.wall, accent:t.accent, furniture:[], seats:[], npcs:[],
+      spawn:{ x:t.w / 2, y:t.h - 78 }, exit:{ x:t.w / 2, y:t.h - 36, r:125 } };
+    function F(kind, x, y, w, h, o) {
+      var f = { kind:kind, x:x, y:y, w:w, h:h };
+      if (o) for (var k in o) f[k] = o[k];
+      L.furniture.push(f); return f;
+    }
+    function Seat(id, x, y, pose, action, label, dir, sx, sy) {
+      L.seats.push({ id:id, x:x, y:y, pose:pose, action:action, label:label,
+                     dir:dir, standX:sx, standY:sy });
+    }
+    function NPC(x, y, name, role, lines) { L.npcs.push({ x:x, y:y, name:name, role:role, lines:lines }); }
+    var i, j, cx, cy;
+    if (type === 'classroom') {
+      F('blackboard', 240, 30, 500, 92, { collide:false });
+      F('lectern', 430, 140, 120, 52);
+      NPC(392, 168, '老师', 'teacher',
+        ['同学们，翻开课本第 42 页', '这道题谁来回答一下？', '注意听讲，记好笔记', '下课前我们小测一下']);
+      F('flag', 90, 36, 90, 60, { collide:false });
+      F('poster', 800, 36, 90, 60, { collide:false, text:'好好学习' });
+      var cols = [170, 400, 630, 850], rows = [248, 348, 448, 548];
+      rows.forEach(function (ry, r) { cols.forEach(function (ccx, c) {
+        F('desk', ccx - 62, ry - 24, 124, 48);
+        Seat('desk-' + r + '-' + c, ccx, ry + 44, 'sit', 'listen', '坐下听课', 'up', ccx + (c === 3 ? -86 : 86), ry + 44);
+      }); });
+    } else if (type === 'canteen') {
+      F('counter', 90, 78, 840, 86, { windows:4 });
+      NPC(330, 66, '打饭阿姨', 'aunt', ['同学，吃点什么？', '今天的红烧肉不错', '米饭不够可以再加', '小心烫，慢慢吃']);
+      NPC(690, 66, '打饭阿姨', 'aunt', ['这边排队打饭啦', '青菜也要吃一点哦', '汤在那边，自己盛']);
+      [215, 510, 805].forEach(function (tcx, c) { [312, 492].forEach(function (tcy, r) {
+        F('table', tcx - 88, tcy - 40, 176, 80);
+        Seat('eat-' + r + '-' + c + 'n', tcx, tcy - 66, 'sit', 'eat', '坐下吃饭', 'down', tcx - 88, tcy - 82);
+        Seat('eat-' + r + '-' + c + 's', tcx, tcy + 66, 'sit', 'eat', '坐下吃饭', 'up', tcx + 88, tcy + 82);
+      }); });
+    } else if (type === 'dorm') {
+      F('wardrobe', 330, 34, 240, 56);
+      [128, 268, 408].forEach(function (by, r) {
+        F('bunk', 52, by, 176, 84);
+        Seat('bed-l' + r, 185, by + 42, 'lie', 'rest', '躺下休息', 'right', 262, by + 42);
+        F('bunk', 672, by, 176, 84);
+        Seat('bed-r' + r, 715, by + 42, 'lie', 'rest', '躺下休息', 'left', 638, by + 42);
+      });
+      F('desk', 370, 470, 160, 56);
+      Seat('dorm-desk', 450, 552, 'sit', 'study', '坐下写作业', 'up', 532, 552);
+      F('plant', 286, 52, 44, 44); F('plant', 580, 52, 44, 44);
+    } else if (type === 'market') {
+      [176, 306, 436].forEach(function (sy) {
+        F('shelf', 110, sy, 320, 56, { goods:'snack' });
+        F('shelf', 510, sy, 320, 56, { goods:'drink' });
+      });
+      F('counter', 640, 536, 240, 62);
+      NPC(760, 524, '收银员', 'cashier', ['欢迎光临', '结账请到这边', '新到的面包在货架上']);
+      F('crates', 110, 530, 150, 66);
+      F('fridge', 60, 60, 130, 74);
+    } else if (type === 'library' || type === 'bookstore') {
+      var bw = t.w;
+      F('bookshelf', 70, 44, bw - 140, 62);
+      F('bookshelf', 52, 170, 58, 300);
+      F('bookshelf', bw - 110, 170, 58, 300);
+      if (type === 'library') {
+        [300, 640].forEach(function (tcx, c) { [300, 462].forEach(function (tcy, r) {
+          F('table', tcx - 95, tcy - 42, 190, 84);
+          Seat('read-' + r + '-' + c + 'n', tcx - 48, tcy - 68, 'sit', 'read', '坐下看书', 'down', tcx - 130, tcy - 68);
+          Seat('read-' + r + '-' + c + 's', tcx + 48, tcy + 68, 'sit', 'read', '坐下看书', 'up', tcx + 130, tcy + 68);
+        }); });
+      } else {
+        F('bookshelf', 250, 250, 300, 58);
+        F('counter', 520, 452, 200, 60);
+        NPC(620, 440, '店员', 'cashier', ['新到的练习册在这边', '需要什么书？']);
+        F('table', 190, 420, 170, 76);
+        Seat('read-0', 275, 522, 'sit', 'read', '坐下看书', 'up', 356, 522);
+      }
+    } else if (type === 'clinic') {
+      [130, 268, 406].forEach(function (by, r) {
+        F('bed', 60, by, 190, 82);
+        Seat('clinic-bed' + r, 200, by + 41, 'lie', 'rest', '躺下休息', 'right', 282, by + 41);
+      });
+      F('medicine', 520, 44, 220, 70);
+      F('desk', 520, 250, 170, 56);
+      NPC(452, 278, '校医', 'doctor', ['哪里不舒服？', '先量一下体温', '多喝水，好好休息']);
+      Seat('clinic-chair', 605, 332, 'sit', 'wait', '坐下等候', 'up', 688, 332);
+      F('plant', 700, 440, 46, 46);
+    } else if (type === 'hall') {
+      F('slogan', 210, 30, 600, 84, { collide:false, text:'崇德笃学 · 追求卓越' });
+      F('notice', 70, 150, 210, 110, { collide:false });
+      F('notice', 740, 150, 210, 110, { collide:false });
+      F('stairs', 820, 330, 150, 240);
+      F('plant', 80, 330, 54, 54); F('plant', 80, 470, 54, 54);
+      [330, 510].forEach(function (bx, c) { [360, 480].forEach(function (by, r) {
+        F('bench', bx - 95, by - 24, 190, 48);
+        Seat('hall-bench-' + r + '-' + c, bx, by + 48, 'sit', 'rest', '坐下休息', 'up', bx + 84, by + 76);
+      }); });
+    } else if (type === 'equipment') {
+      F('locker', 90, 40, 720, 62);
+      F('rack', 60, 190, 190, 110, { balls:'basket' });
+      F('rack', 60, 350, 190, 110, { balls:'football' });
+      F('rack', 650, 190, 190, 110, { balls:'racket' });
+      F('mat', 330, 230, 240, 150, { collide:false });
+      [300, 450].forEach(function (by, r) {
+        F('bench', 620, by, 230, 46);
+        Seat('equip-bench-' + r, 735, by + 70, 'sit', 'rest', '坐下换鞋', 'up', 735, by + 104);
+      });
+      F('crates', 330, 442, 240, 62);
+    } else if (type === 'bath') {
+      for (i = 0; i < 6; i++) {
+        F('shower', 70 + i * 136, 56, 120, 150);
+      }
+      F('bench', 330, 300, 280, 48);
+      Seat('bath-bench', 470, 374, 'sit', 'rest', '坐下休息', 'up', 470, 410);
+      for (i = 0; i < 6; i++) F('sink', 78 + i * 136, 492, 104, 58, { faucet:true });
+      F('poster', 390, 408, 160, 52, { collide:false, text:'节约用水' });
+    } else if (type === 'toilet') {
+      for (i = 0; i < 5; i++) F('stall', 66 + i * 138, 56, 122, 150);
+      for (i = 0; i < 4; i++) F('sink', 120 + i * 150, 452, 104, 58);
+      F('mirror', 120, 396, 554, 40, { collide:false });
+      F('poster', 330, 280, 140, 50, { collide:false, text:'来也匆匆' });
+    } else if (type === 'guard') {
+      F('desk', 240, 190, 200, 60);
+      Seat('guard-chair', 340, 276, 'sit', 'rest', '坐下值班', 'up', 424, 276);
+      NPC(452, 218, '门卫大爷', 'guard', ['同学，出入要登记', '放学路上注意安全']);
+      F('cabinet', 60, 50, 170, 62);
+      F('bed', 60, 330, 190, 82);
+      Seat('guard-bed', 200, 371, 'lie', 'rest', '躺下休息', 'right', 282, 371);
+      F('plant', 560, 60, 48, 48);
+    }
+    return L;
+  }
+  var INTERIORS = {};
+  Object.keys(INTERIOR_TYPES).forEach(function (k) { INTERIORS[k] = buildInterior(k); });
+  // 建筑 -> 室内类型
+  function interiorTypeOf(id) {
+    if (id.indexOf('teacher') === 0 || id.indexOf('dorm') === 0) return 'dorm';
+    if (id.indexOf('teach') === 0) return 'classroom';
+    if (id.indexOf('wc-') === 0) return 'toilet';
+    return { canteen:'canteen', market:'market', library:'library', bookstore:'bookstore',
+      clinic:'clinic', main:'hall', changing:'equipment', bathhouse:'bath', guard:'guard' }[id] || null;
+  }
+  // 可进入建筑的门（南侧中部；连通长楼两段各一扇，场景独立）
+  var ENTRANCES = [];
+  BUILDINGS.forEach(function (b) {
+    if (b.special === 'stone' || b.special === 'flagstage' || b.special === 'wall') return;
+    if (b.id === 'teach-dorm-link') {
+      ENTRANCES.push({ id:'teach-link', building:b.id, label:'教学楼', type:'classroom',
+        doorX: Math.round(b.x + b.w * 0.24), doorY: b.y + b.h });
+      ENTRANCES.push({ id:'dorm-link', building:b.id, label:'宿舍楼', type:'dorm',
+        doorX: Math.round(b.x + b.w * 0.74), doorY: b.y + b.h });
+      return;
+    }
+    var type = interiorTypeOf(b.id);
+    if (!type) return;
+    ENTRANCES.push({ id:b.id, building:b.id, label:b.label, type:type,
+      doorX: Math.round(b.x + b.w / 2), doorY: b.y + b.h });
+  });
+  function entranceById(id) {
+    for (var i = 0; i < ENTRANCES.length; i++) if (ENTRANCES[i].id === id) return ENTRANCES[i];
+    return null;
+  }
+  // 室内碰撞：墙内缩 + 家具矩形（collide:false 的装饰除外）
+  function interiorHits(scene, x, y, r) {
+    var ent = entranceById(scene);
+    var L = ent ? INTERIORS[ent.type] : INTERIORS[scene];
+    if (!L) return true;
+    if (x < 36 + r || x > L.w - 36 - r || y < 36 + r || y > L.h - 30 - r) return true;
+    for (var i = 0; i < L.furniture.length; i++) {
+      var f = L.furniture[i];
+      if (f.collide === false) continue;
+      var nx = Math.max(f.x, Math.min(x, f.x + f.w));
+      var ny = Math.max(f.y, Math.min(y, f.y + f.h));
+      var dx = x - nx, dy = y - ny;
+      if (dx * dx + dy * dy < r * r) return true;
+    }
+    return false;
+  }
+
   return { SCALE:SCALE, WORLD:WORLD, SPAWN:SPAWN, WALL:WALL, BUILDINGS:BUILDINGS,
            STATUE:STATUE, TRACK:TRACK, COURTS:COURTS, TT_TABLES:TT_TABLES,
            GREENBELT:GREENBELT, BASKETBALL:BASKETBALL, BADMINTON:BADMINTON,
            ZONES:ZONES, zoneById:zoneById, nearZone:nearZone, zoneSpot:zoneSpot,
-           colliders:colliders, hits:hits };
+           colliders:colliders, hits:hits,
+           INTERIORS:INTERIORS, ENTRANCES:ENTRANCES,
+           entranceById:entranceById, interiorHits:interiorHits };
 });
