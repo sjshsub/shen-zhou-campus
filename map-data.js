@@ -15,8 +15,8 @@
   var BUILDINGS = [
     // 北侧老师宿舍（蓝顶，操场北）
     { id:'teacher-north', label:'老师宿舍', x:520, y:64, w:1060, h:104, floors:3, roof:'#3f5f9e', facade:'#f3e6cf' },
-    // 操场西侧更衣室
-    { id:'changing', label:'更衣室', x:66, y:430, w:92, h:280, floors:1, roof:'#7a8aa0', facade:'#efe3cb' },
+    // 操场西侧器材室（更衣室在器材室里面）
+    { id:'changing', label:'器材室·更衣室', x:66, y:430, w:92, h:280, floors:1, roof:'#7a8aa0', facade:'#efe3cb' },
     // 操场南连通长楼：西段教学楼 + 东段宿舍楼（无缝隙，两个标注）
     { id:'teach-dorm-link', label:'', x:180, y:918, w:1070, h:142, floors:4, roof:'#b85c43', facade:'#f6ead2',
       labels:[{text:'教学楼', fx:0.24},{text:'宿舍楼', fx:0.74}] },
