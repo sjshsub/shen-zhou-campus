@@ -1,0 +1,519 @@
+/* 深州长江中学像素校园 - Cloudflare Pages + Durable Objects 镜像版
+   部署方式见 README「备选链接：Cloudflare 镜像」。
+   与主版本差异：留言存 DO 内置 SQLite storage；服务端碰撞校验简化为
+   世界边界 + 留言墙距离（建筑碰撞仍由前端执行）；其余协议与主版本一致，
+   前端 public/ 原样复用，config.js 的 wsUrl 留空（同源）。 */
+const WALL = { cx: 1334, cy: 4106, radius: 210 };
+const SPAWN = { x: 1595, y: 4118 };
+const WORLD = { w: 3190, h: 4350 }; // 地图放大1.45倍后，与 public/map-data.js 一致
+const clean = (s, n) => String(s || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, n);
+const validImage = u => typeof u === 'string' && u.length <= 300000 &&
+  /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(u);
+const hex = n => [...crypto.getRandomValues(new Uint8Array(n))].map(b => b.toString(16).padStart(2, '0')).join('');
+
+
+/* 互动运动区（与 public/map-data.js 坐标保持一致） */
+const ZONES = [];
+[1195, 1244].forEach((cy, r) => [2216,2369,2523,2677,2830,2984].forEach((cx, c) =>
+  ZONES.push({ id: 'tt-' + (r * 6 + c + 1), kind: 'tt', cx, cy })));
+for (let i = 0; i < 3; i++) {
+  const y = 435 + i * (650 / 3);
+  ZONES.push({ id: 'bb-' + (i + 1), kind: 'bb', x: 2552, y, w: 456, h: 650 / 3,
+               cx: 2780, cy: y + 650 / 6 - 4,
+               hoops: [{ x: 2604, y: y + 650 / 6 - 4 }, { x: 2956, y: y + 650 / 6 - 4 }] });
+}
+[610, 880].forEach((cy, i) => // 羽毛球场 x2：东弯道内侧红区
+  ZONES.push({ id: 'bd-' + (i + 1), kind: 'bd', cx: 2310, cy, x: 2150, y: cy - 95, w: 320, h: 190 }));
+const zoneById = id => ZONES.find(z => z.id === id) || null;
+const nearZone = (z, x, y) => z.kind === 'tt' ? Math.hypot(x - z.cx, y - z.cy) <= 135
+  : z.kind === 'bd' ? x >= z.x - 36 && x <= z.x + z.w + 36 && y >= z.y - 36 && y <= z.y + z.h + 36
+  : x >= z.x - 6 && x <= z.x + z.w + 6 && y >= z.y - 6 && y <= z.y + z.h + 6;
+const zoneSpot = (z, slot) => z.kind === 'tt' ? { x: z.cx + (slot === 0 ? -54 : 54), y: z.cy + 8 }
+  : z.kind === 'bd' ? { x: z.cx + (slot === 0 ? -115 : 115), y: z.cy }
+  : { x: z.cx + ((slot % 5) - 2) * 56, y: z.cy + (slot < 5 ? -34 : 40) };
+const ACT_CAP = { tt: 2, bd: 2, bb: 10 };
+const ACT_WAIT_MSG = { tt: '快叫你的朋友一起来打乒乓球', bd: '快叫你的朋友一起来打羽毛球' };
+const ACT_FULL_MSG = { tt: '这张乒乓球桌已经满了，可以在旁边观战',
+  bd: '羽毛球场已经有两个人了，可以在旁边观战', bb: '这个篮球场已经满了，可以在旁边观战' };
+/* 躺床和舍友说话：预设台词服务端轮换，或自定义文本（≤30字）；只广播给同宿舍（同 scene）的人 */
+const DORM_TALK_LINES = ['今天作业写完了吗？','明天几点起床？','食堂的饭好吃吗？','你睡了吗？',
+  '周末回家吗？','借我一下充电器呗','明天跑操别迟到','这周谁值日来着？','熄灯了小点声','我有点想家了',
+  '明天早饭吃啥？','晚安，明天见'];
+
+
+/* 建筑室内数据（与 public/map-data.js 的 ENTRANCES/INTERIORS 同步生成的快照，
+   改室内布局时需重新生成；协议与主版本一致） */
+const INTERIOR_DATA = {"ENTRANCES":[{"id":"teacher-north","building":"teacher-north","label":"老师宿舍","type":"dorm","doorX":1523,"doorY":224},{"id":"changing","building":"changing","label":"器材室·更衣室","type":"equipment","doorX":163,"doorY":978},{"id":"teach-link","building":"teach-dorm-link","label":"教学楼","type":"classroom","doorX":736,"doorY":1511},{"id":"dorm-link","building":"teach-dorm-link","label":"宿舍楼","type":"dorm8","doorX":1314,"doorY":1511},{"id":"teacher-mid","building":"teacher-mid","label":"老师宿舍","type":"dorm","doorX":2538,"doorY":1486},{"id":"canteen","building":"canteen","label":"食堂","type":"canteen","doorX":602,"doorY":2478},{"id":"market","building":"market","label":"超市","type":"market","doorX":1226,"doorY":2035},{"id":"bathhouse","building":"bathhouse","label":"洗澡间·水房","type":"bath","doorX":602,"doorY":2902},{"id":"wc-west-male","building":"wc-west","label":"男厕所","type":"toilet-m","doorX":174,"doorY":2409,"side":"east","sign":"男"},{"id":"wc-west-female","building":"wc-west","label":"女厕所","type":"toilet-f","doorX":174,"doorY":2608,"side":"east","sign":"女"},{"id":"clinic","building":"clinic","label":"医务室旧址","type":"clinic","doorX":1806,"doorY":1950},{"id":"dorm-a","building":"dorm-a","label":"宿舍楼","type":"dorm8","doorX":2487,"doorY":2151},{"id":"dorm-b","building":"dorm-b","label":"宿舍楼","type":"dorm8","doorX":2487,"doorY":2528},{"id":"library","building":"library","label":"藏书室","type":"library","doorX":1949,"doorY":2484},{"id":"wc-east-male","building":"wc-east","label":"男厕所","type":"toilet-m","doorX":3016,"doorY":2922,"side":"west","sign":"男"},{"id":"wc-east-female","building":"wc-east","label":"女厕所","type":"toilet-f","doorX":3016,"doorY":3112,"side":"west","sign":"女"},{"id":"teach-sw","building":"teach-sw","label":"教学楼","type":"classroom","doorX":551,"doorY":3561},{"id":"teach-se","building":"teach-se","label":"教学楼","type":"classroom","doorX":2654,"doorY":3561},{"id":"bookstore","building":"bookstore","label":"书店","type":"bookstore","doorX":2944,"doorY":3973},{"id":"main","building":"main","label":"主楼","type":"hall","doorX":1595,"doorY":3247},{"id":"guard","building":"guard","label":"门卫室","type":"guard","doorX":1936,"doorY":4266}],"INTERIORS":{"classroom":{"type":"classroom","label":"教室","w":980,"h":660,"floor":"#dcc79e","floor2":"#d0b98c","wall":"#f4ecd6","accent":"#2e5d4b","furniture":[{"kind":"blackboard","x":240,"y":30,"w":500,"h":92,"collide":false},{"kind":"lectern","x":430,"y":140,"w":120,"h":52},{"kind":"flag","x":90,"y":36,"w":90,"h":60,"collide":false},{"kind":"poster","x":800,"y":36,"w":90,"h":60,"collide":false,"text":"好好学习"},{"kind":"desk","x":108,"y":224,"w":124,"h":48},{"kind":"desk","x":338,"y":224,"w":124,"h":48},{"kind":"desk","x":568,"y":224,"w":124,"h":48},{"kind":"desk","x":788,"y":224,"w":124,"h":48},{"kind":"desk","x":108,"y":324,"w":124,"h":48},{"kind":"desk","x":338,"y":324,"w":124,"h":48},{"kind":"desk","x":568,"y":324,"w":124,"h":48},{"kind":"desk","x":788,"y":324,"w":124,"h":48},{"kind":"desk","x":108,"y":424,"w":124,"h":48},{"kind":"desk","x":338,"y":424,"w":124,"h":48},{"kind":"desk","x":568,"y":424,"w":124,"h":48},{"kind":"desk","x":788,"y":424,"w":124,"h":48},{"kind":"desk","x":108,"y":524,"w":124,"h":48},{"kind":"desk","x":338,"y":524,"w":124,"h":48},{"kind":"desk","x":568,"y":524,"w":124,"h":48},{"kind":"desk","x":788,"y":524,"w":124,"h":48}],"seats":[{"id":"desk-0-0","x":170,"y":292,"pose":"sit","action":"listen","label":"坐下听课","dir":"up","standX":256,"standY":292},{"id":"desk-0-1","x":400,"y":292,"pose":"sit","action":"listen","label":"坐下听课","dir":"up","standX":486,"standY":292},{"id":"desk-0-2","x":630,"y":292,"pose":"sit","action":"listen","label":"坐下听课","dir":"up","standX":716,"standY":292},{"id":"desk-0-3","x":850,"y":292,"pose":"sit","action":"listen","label":"坐下听课","dir":"up","standX":764,"standY":292},{"id":"desk-1-0","x":170,"y":392,"pose":"sit","action":"listen","label":"坐下听课","dir":"up","standX":256,"standY":392},{"id":"desk-1-1","x":400,"y":392,"pose":"sit","action":"listen","label":"坐下听课","dir":"up","standX":486,"standY":392},{"id":"desk-1-2","x":630,"y":392,"pose":"sit","action":"listen","label":"坐下听课","dir":"up","standX":716,"standY":392},{"id":"desk-1-3","x":850,"y":392,"pose":"sit","action":"listen","label":"坐下听课","dir":"up","standX":764,"standY":392},{"id":"desk-2-0","x":170,"y":492,"pose":"sit","action":"listen","label":"坐下听课","dir":"up","standX":256,"standY":492},{"id":"desk-2-1","x":400,"y":492,"pose":"sit","action":"listen","label":"坐下听课","dir":"up","standX":486,"standY":492},{"id":"desk-2-2","x":630,"y":492,"pose":"sit","action":"listen","label":"坐下听课","dir":"up","standX":716,"standY":492},{"id":"desk-2-3","x":850,"y":492,"pose":"sit","action":"listen","label":"坐下听课","dir":"up","standX":764,"standY":492},{"id":"desk-3-0","x":170,"y":592,"pose":"sit","action":"listen","label":"坐下听课","dir":"up","standX":256,"standY":592},{"id":"desk-3-1","x":400,"y":592,"pose":"sit","action":"listen","label":"坐下听课","dir":"up","standX":486,"standY":592},{"id":"desk-3-2","x":630,"y":592,"pose":"sit","action":"listen","label":"坐下听课","dir":"up","standX":716,"standY":592},{"id":"desk-3-3","x":850,"y":592,"pose":"sit","action":"listen","label":"坐下听课","dir":"up","standX":764,"standY":592}],"npcs":[{"x":392,"y":168,"name":"老师","role":"teacher","lines":["同学们，翻开课本第 42 页","这道题谁来回答一下？","注意听讲，记好笔记","下课前我们小测一下"]}],"spawn":{"x":490,"y":582},"exit":{"x":490,"y":624,"r":125}},"canteen":{"type":"canteen","label":"食堂","w":1020,"h":680,"floor":"#e8ddc8","floor2":"#dccfb2","wall":"#f7efdc","accent":"#c0452f","furniture":[{"kind":"counter","x":90,"y":78,"w":840,"h":86,"windows":4},{"kind":"table","x":127,"y":272,"w":176,"h":80},{"kind":"table","x":127,"y":452,"w":176,"h":80},{"kind":"table","x":422,"y":272,"w":176,"h":80},{"kind":"table","x":422,"y":452,"w":176,"h":80},{"kind":"table","x":717,"y":272,"w":176,"h":80},{"kind":"table","x":717,"y":452,"w":176,"h":80}],"seats":[{"id":"eat-0-0n","x":215,"y":246,"pose":"sit","action":"eat","label":"坐下吃饭","dir":"down","standX":127,"standY":230},{"id":"eat-0-0s","x":215,"y":378,"pose":"sit","action":"eat","label":"坐下吃饭","dir":"up","standX":303,"standY":394},{"id":"eat-1-0n","x":215,"y":426,"pose":"sit","action":"eat","label":"坐下吃饭","dir":"down","standX":127,"standY":410},{"id":"eat-1-0s","x":215,"y":558,"pose":"sit","action":"eat","label":"坐下吃饭","dir":"up","standX":303,"standY":574},{"id":"eat-0-1n","x":510,"y":246,"pose":"sit","action":"eat","label":"坐下吃饭","dir":"down","standX":422,"standY":230},{"id":"eat-0-1s","x":510,"y":378,"pose":"sit","action":"eat","label":"坐下吃饭","dir":"up","standX":598,"standY":394},{"id":"eat-1-1n","x":510,"y":426,"pose":"sit","action":"eat","label":"坐下吃饭","dir":"down","standX":422,"standY":410},{"id":"eat-1-1s","x":510,"y":558,"pose":"sit","action":"eat","label":"坐下吃饭","dir":"up","standX":598,"standY":574},{"id":"eat-0-2n","x":805,"y":246,"pose":"sit","action":"eat","label":"坐下吃饭","dir":"down","standX":717,"standY":230},{"id":"eat-0-2s","x":805,"y":378,"pose":"sit","action":"eat","label":"坐下吃饭","dir":"up","standX":893,"standY":394},{"id":"eat-1-2n","x":805,"y":426,"pose":"sit","action":"eat","label":"坐下吃饭","dir":"down","standX":717,"standY":410},{"id":"eat-1-2s","x":805,"y":558,"pose":"sit","action":"eat","label":"坐下吃饭","dir":"up","standX":893,"standY":574}],"npcs":[{"x":330,"y":66,"name":"打饭阿姨","role":"aunt","lines":["同学，吃点什么？","今天的红烧肉不错","米饭不够可以再加","小心烫，慢慢吃"]},{"x":690,"y":66,"name":"打饭阿姨","role":"aunt","lines":["这边排队打饭啦","青菜也要吃一点哦","汤在那边，自己盛"]}],"spawn":{"x":510,"y":602},"exit":{"x":510,"y":644,"r":125}},"dorm":{"type":"dorm","label":"宿舍","w":900,"h":620,"floor":"#d8c2a0","floor2":"#cbb28c","wall":"#f2e8d2","accent":"#66788f","furniture":[{"kind":"wardrobe","x":330,"y":34,"w":240,"h":56},{"kind":"bunk","x":52,"y":128,"w":176,"h":84},{"kind":"bunk","x":672,"y":128,"w":176,"h":84},{"kind":"bunk","x":52,"y":268,"w":176,"h":84},{"kind":"bunk","x":672,"y":268,"w":176,"h":84},{"kind":"bunk","x":52,"y":408,"w":176,"h":84},{"kind":"bunk","x":672,"y":408,"w":176,"h":84},{"kind":"desk","x":370,"y":470,"w":160,"h":56},{"kind":"plant","x":286,"y":52,"w":44,"h":44},{"kind":"plant","x":580,"y":52,"w":44,"h":44}],"seats":[{"id":"bed-l0","x":185,"y":170,"pose":"lie","action":"rest","label":"躺下休息","dir":"right","standX":262,"standY":170},{"id":"bed-r0","x":715,"y":170,"pose":"lie","action":"rest","label":"躺下休息","dir":"left","standX":638,"standY":170},{"id":"bed-l1","x":185,"y":310,"pose":"lie","action":"rest","label":"躺下休息","dir":"right","standX":262,"standY":310},{"id":"bed-r1","x":715,"y":310,"pose":"lie","action":"rest","label":"躺下休息","dir":"left","standX":638,"standY":310},{"id":"bed-l2","x":185,"y":450,"pose":"lie","action":"rest","label":"躺下休息","dir":"right","standX":262,"standY":450},{"id":"bed-r2","x":715,"y":450,"pose":"lie","action":"rest","label":"躺下休息","dir":"left","standX":638,"standY":450},{"id":"dorm-desk","x":450,"y":552,"pose":"sit","action":"study","label":"坐下写作业","dir":"up","standX":532,"standY":552}],"npcs":[],"spawn":{"x":450,"y":542},"exit":{"x":450,"y":584,"r":125}},"dorm8":{"type":"dorm8","label":"宿舍","w":900,"h":620,"floor":"#d8c2a0","floor2":"#cbb28c","wall":"#f2e8d2","accent":"#66788f","furniture":[{"kind":"wardrobe","x":330,"y":34,"w":240,"h":56},{"kind":"bunk","x":52,"y":140,"w":176,"h":92},{"kind":"bunk","x":672,"y":140,"w":176,"h":92},{"kind":"bunk","x":52,"y":330,"w":176,"h":92},{"kind":"bunk","x":672,"y":330,"w":176,"h":92},{"kind":"desk","x":370,"y":470,"w":160,"h":56},{"kind":"plant","x":286,"y":52,"w":44,"h":44},{"kind":"plant","x":580,"y":52,"w":44,"h":44}],"seats":[{"id":"bed-l0-upper","x":185,"y":164,"pose":"lie","action":"rest","label":"躺下休息（上铺）","dir":"right","standX":266,"standY":164},{"id":"bed-l0-lower","x":185,"y":208,"pose":"lie","action":"rest","label":"躺下休息（下铺）","dir":"right","standX":266,"standY":208},{"id":"bed-r0-upper","x":715,"y":164,"pose":"lie","action":"rest","label":"躺下休息（上铺）","dir":"left","standX":634,"standY":164},{"id":"bed-r0-lower","x":715,"y":208,"pose":"lie","action":"rest","label":"躺下休息（下铺）","dir":"left","standX":634,"standY":208},{"id":"bed-l1-upper","x":185,"y":354,"pose":"lie","action":"rest","label":"躺下休息（上铺）","dir":"right","standX":266,"standY":354},{"id":"bed-l1-lower","x":185,"y":398,"pose":"lie","action":"rest","label":"躺下休息（下铺）","dir":"right","standX":266,"standY":398},{"id":"bed-r1-upper","x":715,"y":354,"pose":"lie","action":"rest","label":"躺下休息（上铺）","dir":"left","standX":634,"standY":354},{"id":"bed-r1-lower","x":715,"y":398,"pose":"lie","action":"rest","label":"躺下休息（下铺）","dir":"left","standX":634,"standY":398},{"id":"dorm-desk","x":450,"y":552,"pose":"sit","action":"study","label":"坐下写作业","dir":"up","standX":532,"standY":552}],"npcs":[],"spawn":{"x":450,"y":542},"exit":{"x":450,"y":584,"r":125}},"market":{"type":"market","label":"超市","w":940,"h":640,"floor":"#e3e8ea","floor2":"#d2dade","wall":"#eef4f2","accent":"#1f8a80","furniture":[{"kind":"shelf","x":110,"y":176,"w":320,"h":56,"goods":"snack"},{"kind":"shelf","x":510,"y":176,"w":320,"h":56,"goods":"drink"},{"kind":"shelf","x":110,"y":306,"w":320,"h":56,"goods":"snack"},{"kind":"shelf","x":510,"y":306,"w":320,"h":56,"goods":"drink"},{"kind":"shelf","x":110,"y":436,"w":320,"h":56,"goods":"snack"},{"kind":"shelf","x":510,"y":436,"w":320,"h":56,"goods":"drink"},{"kind":"counter","x":640,"y":536,"w":240,"h":62},{"kind":"crates","x":110,"y":530,"w":150,"h":66},{"kind":"fridge","x":60,"y":60,"w":130,"h":74}],"seats":[],"npcs":[{"x":760,"y":524,"name":"收银员","role":"cashier","lines":["欢迎光临","结账请到这边","新到的面包在货架上"]}],"spawn":{"x":470,"y":562},"exit":{"x":470,"y":604,"r":125}},"library":{"type":"library","label":"藏书室","w":940,"h":640,"floor":"#d9c096","floor2":"#cbae7e","wall":"#f0e4c8","accent":"#8a6b4a","furniture":[{"kind":"bookshelf","x":70,"y":44,"w":800,"h":62},{"kind":"bookshelf","x":52,"y":170,"w":58,"h":300},{"kind":"bookshelf","x":830,"y":170,"w":58,"h":300},{"kind":"table","x":205,"y":258,"w":190,"h":84},{"kind":"table","x":205,"y":420,"w":190,"h":84},{"kind":"table","x":545,"y":258,"w":190,"h":84},{"kind":"table","x":545,"y":420,"w":190,"h":84}],"seats":[{"id":"read-0-0n","x":252,"y":232,"pose":"sit","action":"read","label":"坐下看书","dir":"down","standX":170,"standY":232},{"id":"read-0-0s","x":348,"y":368,"pose":"sit","action":"read","label":"坐下看书","dir":"up","standX":430,"standY":368},{"id":"read-1-0n","x":252,"y":394,"pose":"sit","action":"read","label":"坐下看书","dir":"down","standX":170,"standY":394},{"id":"read-1-0s","x":348,"y":530,"pose":"sit","action":"read","label":"坐下看书","dir":"up","standX":430,"standY":530},{"id":"read-0-1n","x":592,"y":232,"pose":"sit","action":"read","label":"坐下看书","dir":"down","standX":510,"standY":232},{"id":"read-0-1s","x":688,"y":368,"pose":"sit","action":"read","label":"坐下看书","dir":"up","standX":770,"standY":368},{"id":"read-1-1n","x":592,"y":394,"pose":"sit","action":"read","label":"坐下看书","dir":"down","standX":510,"standY":394},{"id":"read-1-1s","x":688,"y":530,"pose":"sit","action":"read","label":"坐下看书","dir":"up","standX":770,"standY":530}],"npcs":[],"spawn":{"x":470,"y":562},"exit":{"x":470,"y":604,"r":125}},"bookstore":{"type":"bookstore","label":"书店","w":800,"h":580,"floor":"#e0cda6","floor2":"#d2ba8e","wall":"#f4ead2","accent":"#c98a2d","furniture":[{"kind":"bookshelf","x":70,"y":44,"w":660,"h":62},{"kind":"bookshelf","x":52,"y":170,"w":58,"h":300},{"kind":"bookshelf","x":690,"y":170,"w":58,"h":300},{"kind":"bookshelf","x":250,"y":250,"w":300,"h":58},{"kind":"counter","x":520,"y":452,"w":200,"h":60},{"kind":"table","x":190,"y":420,"w":170,"h":76}],"seats":[{"id":"read-0","x":275,"y":522,"pose":"sit","action":"read","label":"坐下看书","dir":"up","standX":356,"standY":522}],"npcs":[{"x":620,"y":440,"name":"店员","role":"cashier","lines":["新到的练习册在这边","需要什么书？"]}],"spawn":{"x":400,"y":502},"exit":{"x":400,"y":544,"r":125}},"clinic":{"type":"clinic","label":"医务室","w":800,"h":580,"floor":"#e6efec","floor2":"#d4e2dc","wall":"#f2f7f4","accent":"#5b8c5a","furniture":[{"kind":"bed","x":60,"y":130,"w":190,"h":82},{"kind":"bed","x":60,"y":268,"w":190,"h":82},{"kind":"bed","x":60,"y":406,"w":190,"h":82},{"kind":"medicine","x":520,"y":44,"w":220,"h":70},{"kind":"desk","x":520,"y":250,"w":170,"h":56},{"kind":"plant","x":700,"y":440,"w":46,"h":46}],"seats":[{"id":"clinic-bed0","x":200,"y":171,"pose":"lie","action":"rest","label":"躺下休息","dir":"right","standX":282,"standY":171},{"id":"clinic-bed1","x":200,"y":309,"pose":"lie","action":"rest","label":"躺下休息","dir":"right","standX":282,"standY":309},{"id":"clinic-bed2","x":200,"y":447,"pose":"lie","action":"rest","label":"躺下休息","dir":"right","standX":282,"standY":447},{"id":"clinic-chair","x":605,"y":332,"pose":"sit","action":"wait","label":"坐下等候","dir":"up","standX":688,"standY":332}],"npcs":[{"x":452,"y":278,"name":"校医","role":"doctor","lines":["哪里不舒服？","先量一下体温","多喝水，好好休息"]}],"spawn":{"x":400,"y":502},"exit":{"x":400,"y":544,"r":125}},"hall":{"type":"hall","label":"主楼大厅","w":1020,"h":660,"floor":"#e9dfc6","floor2":"#dbcdaa","wall":"#f8f1de","accent":"#e8732a","furniture":[{"kind":"slogan","x":210,"y":30,"w":600,"h":84,"collide":false,"text":"崇德笃学 · 追求卓越"},{"kind":"notice","x":70,"y":150,"w":210,"h":110,"collide":false},{"kind":"notice","x":740,"y":150,"w":210,"h":110,"collide":false},{"kind":"stairs","x":820,"y":330,"w":150,"h":240},{"kind":"plant","x":80,"y":330,"w":54,"h":54},{"kind":"plant","x":80,"y":470,"w":54,"h":54},{"kind":"bench","x":235,"y":336,"w":190,"h":48},{"kind":"bench","x":235,"y":456,"w":190,"h":48},{"kind":"bench","x":415,"y":336,"w":190,"h":48},{"kind":"bench","x":415,"y":456,"w":190,"h":48}],"seats":[{"id":"hall-bench-0-0","x":330,"y":408,"pose":"sit","action":"rest","label":"坐下休息","dir":"up","standX":414,"standY":436},{"id":"hall-bench-1-0","x":330,"y":528,"pose":"sit","action":"rest","label":"坐下休息","dir":"up","standX":414,"standY":556},{"id":"hall-bench-0-1","x":510,"y":408,"pose":"sit","action":"rest","label":"坐下休息","dir":"up","standX":594,"standY":436},{"id":"hall-bench-1-1","x":510,"y":528,"pose":"sit","action":"rest","label":"坐下休息","dir":"up","standX":594,"standY":556}],"npcs":[],"spawn":{"x":510,"y":582},"exit":{"x":510,"y":624,"r":125}},"equipment":{"type":"equipment","label":"器材室·更衣室","w":900,"h":620,"floor":"#d5d8d2","floor2":"#c2c7c0","wall":"#ecefe8","accent":"#7a8aa0","furniture":[{"kind":"locker","x":90,"y":40,"w":720,"h":62},{"kind":"rack","x":60,"y":190,"w":190,"h":110,"balls":"basket"},{"kind":"rack","x":60,"y":350,"w":190,"h":110,"balls":"football"},{"kind":"rack","x":650,"y":190,"w":190,"h":110,"balls":"racket"},{"kind":"mat","x":330,"y":230,"w":240,"h":150,"collide":false},{"kind":"bench","x":620,"y":300,"w":230,"h":46},{"kind":"bench","x":620,"y":450,"w":230,"h":46},{"kind":"crates","x":330,"y":442,"w":240,"h":62}],"seats":[{"id":"equip-bench-0","x":735,"y":370,"pose":"sit","action":"rest","label":"坐下换鞋","dir":"up","standX":735,"standY":404},{"id":"equip-bench-1","x":735,"y":520,"pose":"sit","action":"rest","label":"坐下换鞋","dir":"up","standX":735,"standY":554}],"npcs":[],"spawn":{"x":450,"y":542},"exit":{"x":450,"y":584,"r":125}},"bath":{"type":"bath","label":"洗澡间·水房","w":940,"h":620,"floor":"#d7e6ea","floor2":"#c2d8de","wall":"#eaf3f5","accent":"#3d8fa8","furniture":[{"kind":"shower","x":70,"y":56,"w":120,"h":150},{"kind":"shower","x":206,"y":56,"w":120,"h":150},{"kind":"shower","x":342,"y":56,"w":120,"h":150},{"kind":"shower","x":478,"y":56,"w":120,"h":150},{"kind":"shower","x":614,"y":56,"w":120,"h":150},{"kind":"shower","x":750,"y":56,"w":120,"h":150},{"kind":"bench","x":330,"y":300,"w":280,"h":48},{"kind":"sink","x":78,"y":492,"w":104,"h":58,"faucet":true},{"kind":"sink","x":214,"y":492,"w":104,"h":58,"faucet":true},{"kind":"sink","x":350,"y":492,"w":104,"h":58,"faucet":true},{"kind":"sink","x":486,"y":492,"w":104,"h":58,"faucet":true},{"kind":"sink","x":622,"y":492,"w":104,"h":58,"faucet":true},{"kind":"sink","x":758,"y":492,"w":104,"h":58,"faucet":true},{"kind":"poster","x":390,"y":408,"w":160,"h":52,"collide":false,"text":"节约用水"}],"seats":[{"id":"bath-bench","x":470,"y":374,"pose":"sit","action":"rest","label":"坐下休息","dir":"up","standX":470,"standY":410}],"npcs":[],"spawn":{"x":470,"y":542},"exit":{"x":470,"y":584,"r":125}},"toilet-m":{"type":"toilet-m","label":"男厕所","w":800,"h":580,"floor":"#e2e8e6","floor2":"#cfdad6","wall":"#eef3f1","accent":"#3a6ea8","furniture":[{"kind":"stall","x":56,"y":56,"w":116,"h":150},{"kind":"stall","x":188,"y":56,"w":116,"h":150},{"kind":"stall","x":320,"y":56,"w":116,"h":150},{"kind":"stall","x":452,"y":56,"w":116,"h":150},{"kind":"urinal","x":612,"y":66,"w":104,"h":72},{"kind":"urinal","x":612,"y":158,"w":104,"h":72},{"kind":"urinal","x":612,"y":250,"w":104,"h":72},{"kind":"urinal","x":612,"y":342,"w":104,"h":72},{"kind":"sink","x":120,"y":452,"w":104,"h":58},{"kind":"sink","x":270,"y":452,"w":104,"h":58},{"kind":"sink","x":420,"y":452,"w":104,"h":58},{"kind":"sink","x":570,"y":452,"w":104,"h":58},{"kind":"mirror","x":120,"y":396,"w":554,"h":40,"collide":false},{"kind":"poster","x":315,"y":280,"w":170,"h":50,"collide":false,"text":"男厕所"}],"seats":[],"npcs":[],"spawn":{"x":400,"y":502},"exit":{"x":400,"y":544,"r":125}},"toilet-f":{"type":"toilet-f","label":"女厕所","w":800,"h":580,"floor":"#e8e4e6","floor2":"#d8ced2","wall":"#f3eef0","accent":"#c05a7a","furniture":[{"kind":"stall","x":48,"y":56,"w":106,"h":150},{"kind":"stall","x":168,"y":56,"w":106,"h":150},{"kind":"stall","x":288,"y":56,"w":106,"h":150},{"kind":"stall","x":408,"y":56,"w":106,"h":150},{"kind":"stall","x":528,"y":56,"w":106,"h":150},{"kind":"stall","x":648,"y":56,"w":106,"h":150},{"kind":"sink","x":120,"y":452,"w":104,"h":58},{"kind":"sink","x":270,"y":452,"w":104,"h":58},{"kind":"sink","x":420,"y":452,"w":104,"h":58},{"kind":"sink","x":570,"y":452,"w":104,"h":58},{"kind":"mirror","x":120,"y":396,"w":554,"h":40,"collide":false},{"kind":"poster","x":315,"y":280,"w":170,"h":50,"collide":false,"text":"女厕所"}],"seats":[],"npcs":[],"spawn":{"x":400,"y":502},"exit":{"x":400,"y":544,"r":125}},"guard":{"type":"guard","label":"门卫室","w":680,"h":520,"floor":"#dcc7a4","floor2":"#cdb48e","wall":"#f2e8d2","accent":"#a8432f","furniture":[{"kind":"desk","x":240,"y":190,"w":200,"h":60},{"kind":"cabinet","x":60,"y":50,"w":170,"h":62},{"kind":"bed","x":60,"y":330,"w":190,"h":82},{"kind":"plant","x":560,"y":60,"w":48,"h":48}],"seats":[{"id":"guard-chair","x":340,"y":276,"pose":"sit","action":"rest","label":"坐下值班","dir":"up","standX":424,"standY":276},{"id":"guard-bed","x":200,"y":371,"pose":"lie","action":"rest","label":"躺下休息","dir":"right","standX":282,"standY":371}],"npcs":[{"x":452,"y":218,"name":"门卫大爷","role":"guard","lines":["同学，出入要登记","放学路上注意安全"]}],"spawn":{"x":340,"y":442},"exit":{"x":340,"y":484,"r":125}}}};
+const ENTRANCES = INTERIOR_DATA.ENTRANCES, INTERIORS = INTERIOR_DATA.INTERIORS;
+const entranceById = id => ENTRANCES.find(e => e.id === id) || null;
+function interiorHits(scene, x, y, r) {
+  const ent = entranceById(scene);
+  const L = ent ? INTERIORS[ent.type] : INTERIORS[scene];
+  if (!L) return true;
+  if (x < 36 + r || x > L.w - 36 - r || y < 36 + r || y > L.h - 30 - r) return true;
+  for (const f of L.furniture) {
+    if (f.collide === false) continue;
+    const nx = Math.max(f.x, Math.min(x, f.x + f.w));
+    const ny = Math.max(f.y, Math.min(y, f.y + f.h));
+    const dx = x - nx, dy = y - ny;
+    if (dx * dx + dy * dy < r * r) return true;
+  }
+  return false;
+}
+
+export class CampusRoom {
+  constructor(ctx) {
+    this.ctx = ctx;
+    this.players = new Map();   // ws -> player
+    this.bySecret = new Map();  // secret -> id
+    this.chat = [];
+    this.notes = null;
+    this.activities = new Map(); // zoneId -> 活动状态（同主版本协议）
+    this.seatTaken = new Map();  // `${scene}/${seatId}` -> playerId（室内座位占用）
+    this.weather = null; this.weatherAt = 0; // 深州真实天气缓存（Open-Meteo）
+  }
+  async loadNotes() {
+    if (this.notes) return this.notes;
+    this.notes = (await this.ctx.storage.get('notes')) || [];
+    return this.notes;
+  }
+  broadcast(obj, exceptWs) {
+    const s = JSON.stringify(obj);
+    for (const [ws] of this.players) if (ws !== exceptWs) { try { ws.send(s); } catch (e) {} }
+  }
+  pub(p) {
+    return { id: p.id, name: p.name, cohort: p.cohort, gender: p.gender, hair: p.hair,
+             x: Math.round(p.x), y: Math.round(p.y), dir: p.dir, moving: p.moving,
+             activity: p.activity || null, scene: p.scene || 'outdoor',
+             pose: p.pose || null, seat: p.seat || null };
+  }
+  actList() {
+    return [...this.activities.values()].map(a => ({
+      zone: a.zone, kind: a.kind, state: a.state, startedAt: a.startedAt, seed: a.seed,
+      players: [...a.members.entries()].map(([id, slot]) => ({ id, slot }))
+        .sort((x, y) => x.slot - y.slot),
+      ball: a.kind === 'bb' && a.ball ? this.bbBallPub(a.ball) : undefined }));
+  }
+  /* 篮球手动操作球权（同主版本协议）：held/flight/free */
+  bbBallPub(b) {
+    return { holder: b.holder, state: b.state, lastShot: b.lastShot || null,
+      x: Math.round(b.x), y: Math.round(b.y),
+      flight: b.flight ? { ...b.flight,
+        fromX: Math.round(b.flight.fromX), fromY: Math.round(b.flight.fromY),
+        landX: Math.round(b.flight.landX || 0), landY: Math.round(b.flight.landY || 0) } : null };
+  }
+  bbDropBall(a, x, y) {
+    if (!a.ball) return;
+    a.ball.holder = null; a.ball.state = 'free'; a.ball.flight = null;
+    a.ball.x = x; a.ball.y = y;
+  }
+  bbFinishFlight(a, seq) {
+    const b = a.ball;
+    if (!b || !b.flight || b.flight.seq !== seq) return;
+    const f = b.flight;
+    if (f.kind === 'pass') {
+      const to = [...this.players.values()].find(p => p.id === f.toId);
+      if (to && a.members.has(to.id)) {
+        b.holder = to.id; b.state = 'held'; b.flight = null; b.x = to.x; b.y = to.y;
+      } else this.bbDropBall(a, f.landX, f.landY);
+    } else { b.lastShot = { seq, shooter: f.shooter, score: !!f.score };
+             this.bbDropBall(a, f.landX, f.landY); }
+    this.broadcastActs();
+  }
+  broadcastActs() { this.broadcast({ type: 'activities', serverNow: Date.now(), list: this.actList() }); }
+  actRefresh(a) {
+    const n = a.members.size;
+    if (n === 0) { this.activities.delete(a.zone); return; }
+    if (n >= (a.kind === 'bb' ? 1 : 2)) {
+      if (a.state !== 'playing') {
+        a.state = 'playing'; a.startedAt = Date.now();
+        a.seed = new DataView(crypto.getRandomValues(new Uint8Array(4)).buffer).getUint32(0, true);
+      }
+    } else { a.state = 'waiting'; a.startedAt = null; }
+  }
+  actLeave(p, silent) {
+    if (!p.activity) return;
+    const a = this.activities.get(p.activity);
+    p.activity = null;
+    if (a) {
+      if (a.kind === 'bb' && a.ball && a.ball.holder === p.id) {
+        const z = zoneById(a.zone);
+        this.bbDropBall(a, Math.max(z.x + 16, Math.min(z.x + z.w - 16, p.x)),
+                           Math.max(z.y + 16, Math.min(z.y + z.h - 16, p.y)));
+      }
+      a.members.delete(p.id); this.actRefresh(a);
+    }
+    if (!silent) this.broadcastActs();
+  }
+  freeSeat(p) {
+    if (p.seat && this.seatTaken.get(p.scene + '/' + p.seat) === p.id)
+      this.seatTaken.delete(p.scene + '/' + p.seat);
+    p.seat = null; p.pose = null;
+  }
+  broadcastScene(p) {
+    this.broadcast({ type: 'player_scene', id: p.id, scene: p.scene,
+      x: Math.round(p.x), y: Math.round(p.y), dir: p.dir, moving: false,
+      pose: p.pose || null, seat: p.seat || null });
+  }
+  broadcastDormTalk(p, line, text) {
+    const s = JSON.stringify({ type: 'dorm_talk', id: p.id, scene: p.scene,
+      line, text, at: Date.now() });
+    for (const [ws, o] of this.players)
+      if (o.scene === p.scene) { try { ws.send(s); } catch (e) {} }
+  }
+  async ensureWeather() { // 20分钟缓存，失败保留旧缓存，广播给所有人保证一致
+    if (Date.now() - this.weatherAt < 20 * 60 * 1000) return this.weather;
+    this.weatherAt = Date.now();
+    try {
+      const r = await fetch('https://api.open-meteo.com/v1/forecast?latitude=37.99&longitude=115.56' +
+        '&current=temperature_2m,weather_code,is_day,wind_speed_10m' +
+        '&daily=sunrise,sunset,weather_code,temperature_2m_max,temperature_2m_min' +
+        '&timezone=Asia%2FShanghai&forecast_days=1');
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const j = await r.json(), cur = j.current || {}, day = j.daily || {};
+      const hm = s => { const m = /T(\d{2}):(\d{2})/.exec(s || ''); return m ? (+m[1]) * 60 + (+m[2]) : null; };
+      const sunrise = (day.sunrise || [])[0] || '', sunset = (day.sunset || [])[0] || '';
+      this.weather = {
+        temp: cur.temperature_2m != null ? Math.round(cur.temperature_2m * 10) / 10 : null,
+        code: cur.weather_code != null ? cur.weather_code : 1,
+        isDay: cur.is_day != null ? cur.is_day : 1,
+        wind: cur.wind_speed_10m != null ? Math.round(cur.wind_speed_10m * 10) / 10 : 0,
+        sunrise: sunrise.slice(11, 16), sunset: sunset.slice(11, 16),
+        sunriseMin: hm(sunrise), sunsetMin: hm(sunset),
+        tmax: (day.temperature_2m_max || [])[0] != null ? Math.round(day.temperature_2m_max[0]) : null,
+        tmin: (day.temperature_2m_min || [])[0] != null ? Math.round(day.temperature_2m_min[0]) : null,
+        date: (day.time || [])[0] || '', at: Date.now() };
+      this.broadcast({ type: 'weather', weather: this.weather, serverNow: Date.now() });
+    } catch (e) { /* 保留缓存，客户端兜底 */ }
+    return this.weather;
+  }
+  async fetch(request) {
+    const url = new URL(request.url);
+    if (url.pathname === '/health') {
+      return Response.json({ ok: true, online: this.players.size, notes: (await this.loadNotes()).length });
+    }
+    if (url.pathname === '/api/notes') return Response.json((await this.loadNotes()).slice(-200));
+    if (url.pathname === '/api/weather') return Response.json(await this.ensureWeather());
+    if (request.headers.get('Upgrade') !== 'websocket') return new Response('expected websocket', { status: 426 });
+    const pair = new WebSocketPair();
+    const [client, server] = Object.values(pair);
+    server.accept();
+    let me = null;
+    const send = o => { try { server.send(JSON.stringify(o)); } catch (e) {} };
+    server.addEventListener('message', async ev => {
+      let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+      if (m.type === 'join' && !me) {
+        const name = clean(m.name, 12), cohort = clean(m.cohort, 6);
+        if (!name || !/^\d{4}$/.test(cohort)) return send({ type: 'error', reason: '姓名或届别不正确' });
+        let id = m.secret && this.bySecret.get(m.secret);
+        const secret = id ? m.secret : hex(24);
+        if (!id) id = hex(8);
+        me = { id, secret, name, cohort,
+          gender: m.gender === 'female' ? 'female' : 'male',
+          hair: /^[mf][1-4]$/.test(m.hair || '') ? m.hair : 'm1',
+          x: SPAWN.x + (Math.random() * 60 - 30), y: SPAWN.y,
+          dir: 'up', moving: false, activity: null,
+          scene: 'outdoor', pose: null, seat: null, returnX: 0, returnY: 0,
+          lastPosAt: Date.now(), lastChatAt: 0, lastNoteAt: 0, lastDormTalkAt: 0, dormTalkIdx: 0 };
+        this.players.set(server, me); this.bySecret.set(secret, id);
+        send({ type: 'welcome', id, secret, online: this.players.size, serverNow: Date.now(),
+          players: [...this.players.values()].map(p => this.pub(p)),
+          notes: (await this.loadNotes()).slice(-200), chat: this.chat,
+          activities: this.actList(), weather: this.weather });
+        this.broadcast({ type: 'player_joined', player: this.pub(me), online: this.players.size }, server);
+        this.ensureWeather(); // 过期则刷新并广播 weather
+        return;
+      }
+      if (!me) return;
+      if (m.type === 'scene_enter') {
+        const ent = entranceById(String(m.building || ''));
+        const reject = reason => send({ type: 'scene_rejected', reason });
+        if (!ent) return reject('这栋建筑进不去');
+        if (me.scene !== 'outdoor') return reject('你已经在室内了，先出去再进');
+        if (me.activity) return reject('先退出活动再进建筑');
+        if (Math.hypot(me.x - ent.doorX, me.y - ent.doorY) > 120)
+          return reject('要走到' + ent.label + '门口才能进去');
+        const L = INTERIORS[ent.type];
+        me.returnX = me.x; me.returnY = me.y;
+        me.scene = ent.id; me.x = L.spawn.x; me.y = L.spawn.y;
+        me.dir = 'up'; me.moving = false; me.pose = null; me.seat = null;
+        me.lastPosAt = Date.now();
+        send({ type: 'scene_changed', scene: me.scene, label: ent.label,
+          x: Math.round(me.x), y: Math.round(me.y) });
+        this.broadcastScene(me);
+        return;
+      }
+      if (m.type === 'scene_exit') {
+        if (me.scene === 'outdoor') return;
+        const ent = entranceById(me.scene);
+        const L = ent && INTERIORS[ent.type];
+        if (!L) return;
+        if (Math.hypot(me.x - L.exit.x, me.y - L.exit.y) > L.exit.r + 30)
+          return send({ type: 'scene_rejected', reason: '走到门口（下方）才能出去' });
+        this.freeSeat(me);
+        me.scene = 'outdoor'; me.x = me.returnX; me.y = me.returnY;
+        me.dir = 'down'; me.moving = false; me.lastPosAt = Date.now();
+        send({ type: 'scene_changed', scene: 'outdoor', label: null,
+          x: Math.round(me.x), y: Math.round(me.y) });
+        this.broadcastScene(me);
+        return;
+      }
+      if (m.type === 'seat_use') {
+        const ent = entranceById(me.scene);
+        const L = ent && INTERIORS[ent.type];
+        const reject = reason => send({ type: 'scene_rejected', reason });
+        if (!L) return reject('先进入建筑再坐下');
+        const seat = L.seats.find(st => st.id === String(m.seat || ''));
+        if (!seat) return reject('没有这个座位');
+        if (me.seat === seat.id) return reject('你已经坐在这里了');
+        const taker = this.seatTaken.get(me.scene + '/' + seat.id);
+        if (taker && taker !== me.id) return reject('这个座位有人了，换一个吧');
+        if (Math.hypot(me.x - seat.x, me.y - seat.y) > 95) return reject('走近一点再坐下');
+        this.freeSeat(me);
+        this.seatTaken.set(me.scene + '/' + seat.id, me.id);
+        me.seat = seat.id; me.pose = seat.pose;
+        me.x = seat.x; me.y = seat.y; me.dir = seat.dir; me.moving = false;
+        me.lastPosAt = Date.now();
+        send({ type: 'seat_changed', seat: seat.id, pose: seat.pose, action: seat.action,
+          x: Math.round(me.x), y: Math.round(me.y), dir: me.dir });
+        this.broadcastScene(me);
+        return;
+      }
+      if (m.type === 'seat_leave') {
+        if (!me.seat) return;
+        const ent = entranceById(me.scene);
+        const L = ent && INTERIORS[ent.type];
+        const seat = L && L.seats.find(st => st.id === me.seat);
+        this.freeSeat(me);
+        if (seat) { me.x = seat.standX; me.y = seat.standY; }
+        me.moving = false; me.lastPosAt = Date.now();
+        send({ type: 'seat_left', x: Math.round(me.x), y: Math.round(me.y) });
+        this.broadcastScene(me);
+        return;
+      }
+      if (m.type === 'dorm_talk') {
+        const reject = reason => send({ type: 'dorm_talk_rejected', reason });
+        const ent = entranceById(me.scene);
+        if (!ent || (ent.type !== 'dorm' && ent.type !== 'dorm8'))
+          return reject('回宿舍躺下再和舍友说话吧');
+        if (me.pose !== 'lie' || !me.seat) return reject('先躺到床上再和舍友说话');
+        let custom = null; // 带 text = 自己想说的话；不带 = 预设台词轮换
+        if (m.text != null) {
+          if (typeof m.text !== 'string') return reject('先写点想说的话吧');
+          custom = clean(m.text, 200);
+          if (!custom) return reject('先写点想说的话吧');
+          if ([...custom].length > 30) return reject('太长啦，30字以内慢慢说');
+        }
+        const now = Date.now();
+        if (now - (me.lastDormTalkAt || 0) < 1000) return reject('说慢一点，舍友还没听清');
+        me.lastDormTalkAt = now;
+        if (custom) { this.broadcastDormTalk(me, -1, custom); return; }
+        const line = (me.dormTalkIdx || 0) % DORM_TALK_LINES.length;
+        me.dormTalkIdx = line + 1;
+        this.broadcastDormTalk(me, line, DORM_TALK_LINES[line]);
+        return;
+      }
+      if (m.type === 'activity_join') {
+        const z = zoneById(String(m.zone || ''));
+        const reject = reason => send({ type: 'activity_rejected', zone: m.zone, reason });
+        if (!z) return reject('没有这个活动区');
+        if (me.scene !== 'outdoor') return reject('活动在室外，先出去再来');
+        if (me.activity === z.id) return reject('你已经在这里了');
+        if (me.activity) return reject('你已经在参加一个活动了，先退出再来');
+        if (!nearZone(z, me.x, me.y)) return reject('要走近一点才能加入');
+        let a = this.activities.get(z.id);
+        if (!a) { a = { zone: z.id, kind: z.kind, state: 'waiting', startedAt: null, seed: 0, members: new Map(),
+                        ball: z.kind === 'bb' ? { holder: null, state: 'free', x: z.cx, y: z.cy, flight: null } : null };
+                  this.activities.set(z.id, a); }
+        if (a.members.size >= ACT_CAP[z.kind]) return reject(ACT_FULL_MSG[z.kind]);
+        let slot = 0; while ([...a.members.values()].includes(slot)) slot++;
+        a.members.set(me.id, slot);
+        me.activity = z.id;
+        let joinMsg = null;
+        if (z.kind === 'bb') { // 手动操作不传送；首位加入者得球
+          if (a.ball.state === 'free' && a.members.size === 1) {
+            a.ball.holder = me.id; a.ball.state = 'held'; a.ball.x = me.x; a.ball.y = me.y;
+            joinMsg = '🏀 球在你手里：摇杆运球跑，点「投篮」！';
+          } else joinMsg = '🏀 加入成功：跑位等传球，球落地就去捡！';
+          me.lastPosAt = Date.now();
+        } else {
+          const spot = zoneSpot(z, slot);
+          me.x = spot.x; me.y = spot.y; me.moving = false; me.lastPosAt = Date.now();
+        }
+        this.actRefresh(a);
+        send({ type: 'activity_joined', zone: z.id, kind: z.kind, state: a.state, slot,
+          message: a.state === 'waiting' ? ACT_WAIT_MSG[z.kind] : joinMsg });
+        this.broadcastActs();
+        return;
+      }
+      if (m.type === 'bb_shoot' || m.type === 'bb_pass') {
+        const a = me.activity ? this.activities.get(me.activity) : null;
+        const z = me.activity ? zoneById(me.activity) : null;
+        const reject = reason => send({ type: 'activity_rejected', zone: me.activity, reason });
+        if (!a || !z || z.kind !== 'bb' || !a.ball) return reject('先加入篮球场再打球');
+        if (a.ball.holder !== me.id || a.ball.state !== 'held') return reject('球不在你手里');
+        const now = Date.now();
+        if (now - (me.lastBbAt || 0) < 1100) return reject('出手太快了，稍等一下');
+        this.bbFlightSeq = (this.bbFlightSeq || 0) + 1;
+        const seq = this.bbFlightSeq;
+        if (m.type === 'bb_pass') {
+          const mates = [...a.members.keys()].filter(id => id !== me.id)
+            .map(id => [...this.players.values()].find(p => p.id === id)).filter(Boolean)
+            .sort((p1, p2) => Math.hypot(p1.x - me.x, p1.y - me.y) - Math.hypot(p2.x - me.x, p2.y - me.y));
+          if (!mates.length) return reject('场上就你一个人，没法传球');
+          const to = mates[0];
+          me.lastBbAt = now;
+          a.ball.holder = null; a.ball.state = 'flight';
+          a.ball.flight = { seq, kind: 'pass', shooter: me.id, toId: to.id,
+            fromX: me.x, fromY: me.y, landX: to.x, landY: to.y, startedAt: now, dur: 450 };
+          setTimeout(() => this.bbFinishFlight(a, seq), 450);
+          this.broadcastActs();
+          return;
+        }
+        const hoop = z.hoops.slice().sort((h1, h2) =>
+          Math.hypot(h1.x - me.x, h1.y - me.y) - Math.hypot(h2.x - me.x, h2.y - me.y))[0];
+        const dist = Math.hypot(hoop.x - me.x, hoop.y - me.y);
+        const prob = Math.max(.35, Math.min(.85, .85 - (dist - 70) * .5 / 310));
+        const score = Math.random() < prob;
+        const dirIn = hoop.x < z.cx ? 1 : -1;
+        const landX = score ? hoop.x + dirIn * 8 : hoop.x + dirIn * (52 + Math.random() * 46);
+        const landY = hoop.y + (score ? 10 : (Math.random() - .5) * 84);
+        me.lastBbAt = now; me.moving = false;
+        const dur = Math.round(Math.max(650, Math.min(980, 560 + dist * 1.1)));
+        a.ball.holder = null; a.ball.state = 'flight';
+        a.ball.flight = { seq, kind: 'shot', shooter: me.id,
+          fromX: me.x, fromY: me.y, hoopX: hoop.x, hoopY: hoop.y, score,
+          landX: Math.max(z.x + 18, Math.min(z.x + z.w - 18, landX)),
+          landY: Math.max(z.y + 18, Math.min(z.y + z.h - 18, landY)),
+          startedAt: now, dur };
+        a.ball.x = me.x; a.ball.y = me.y;
+        setTimeout(() => this.bbFinishFlight(a, seq), dur);
+        this.broadcastActs();
+        return;
+      }
+      if (m.type === 'activity_leave') {
+        if (me.activity) {
+          const z = zoneById(me.activity);
+          const x = Number(m.x), y = Number(m.y);
+          this.actLeave(me, true);
+          if (z && isFinite(x) && isFinite(y) &&
+              x > 70 && x < WORLD.w - 70 && y > 70 && y < WORLD.h - 38 &&
+              Math.hypot(x - z.cx, y - z.cy) < 520) { me.x = x; me.y = y; }
+          me.moving = false; me.lastPosAt = Date.now();
+          send({ type: 'activity_left', x: Math.round(me.x), y: Math.round(me.y) });
+          this.broadcastActs();
+        }
+        return;
+      }
+      if (m.type === 'pos') {
+        const x = Number(m.x), y = Number(m.y);
+        if (!isFinite(x) || !isFinite(y)) return;
+        if (me.scene !== 'outdoor') {
+          if (me.seat) return send({ type: 'correction', x: Math.round(me.x), y: Math.round(me.y) });
+          const nowI = Date.now(), dtI = Math.max((nowI - me.lastPosAt) / 1000, .05);
+          if (Math.hypot(x - me.x, y - me.y) > 325 * dtI + 40 ||
+              interiorHits(me.scene, x, y, 14)) {
+            return send({ type: 'correction', x: Math.round(me.x), y: Math.round(me.y) });
+          }
+          me.x = x; me.y = y; me.lastPosAt = nowI;
+          me.dir = ['up','down','left','right'].includes(m.dir) ? m.dir : me.dir;
+          me.moving = !!m.moving;
+          this.broadcast({ type: 'positions', players: [{ id: me.id,
+            x: Math.round(x), y: Math.round(y), dir: me.dir, moving: me.moving,
+            scene: me.scene, pose: me.pose || null, seat: me.seat || null }] }, server);
+          return;
+        }
+        if (me.activity) {
+          const a = this.activities.get(me.activity);
+          const z = zoneById(me.activity);
+          if (z && z.kind === 'bb') { // 手动操作自由跑动，跑远自动退出
+            if (x < z.x - 110 || x > z.x + z.w + 110 || y < z.y - 110 || y > z.y + z.h + 110) {
+              this.actLeave(me);
+              send({ type: 'activity_left', x: Math.round(me.x), y: Math.round(me.y) });
+            }
+          } else {
+            if (a && a.state === 'playing') return; // 动画接管，忽略上报
+            if (z && !nearZone(z, x, y)) this.actLeave(me);
+            else if (a) return;
+          }
+        }
+        const now = Date.now(), dt = Math.max((now - me.lastPosAt) / 1000, .05);
+        if (Math.hypot(x - me.x, y - me.y) > 325 * dt + 40 ||
+            x < 70 || x > WORLD.w - 70 || y < 70 || y > WORLD.h - 38) {
+          return send({ type: 'correction', x: Math.round(me.x), y: Math.round(me.y) });
+        }
+        me.x = x; me.y = y; me.lastPosAt = now;
+        me.dir = ['up','down','left','right'].includes(m.dir) ? m.dir : me.dir;
+        me.moving = !!m.moving;
+        if (me.activity) { // 碰到自由球即得球
+          const a = this.activities.get(me.activity);
+          if (a && a.kind === 'bb' && a.ball && a.ball.state === 'free' &&
+              Math.hypot(me.x - a.ball.x, me.y - a.ball.y) <= 40) {
+            a.ball.holder = me.id; a.ball.state = 'held';
+            a.ball.x = me.x; a.ball.y = me.y;
+            this.broadcastActs();
+          }
+        }
+        // 客户端已节流到5Hz，这里直接增量广播单人位置
+        this.broadcast({ type: 'positions', players: [{ id: me.id, x: Math.round(x), y: Math.round(y), dir: me.dir, moving: me.moving, scene: 'outdoor', pose: null, seat: null }] }, server);
+      } else if (m.type === 'profile') {
+        me.name = clean(m.name, 12) || me.name;
+        if (/^\d{4}$/.test(m.cohort || '')) me.cohort = m.cohort;
+        me.gender = m.gender === 'female' ? 'female' : 'male';
+        if (/^[mf][1-4]$/.test(m.hair || '')) me.hair = m.hair;
+        this.broadcast({ type: 'player_joined', player: this.pub(me), online: this.players.size }, server);
+        this.ensureWeather(); // 过期则刷新并广播 weather
+      } else if (m.type === 'chat') {
+        const text = clean(m.text, 120);
+        if (!text || Date.now() - me.lastChatAt < 600) return;
+        me.lastChatAt = Date.now();
+        const msg = { type: 'chat', id: me.id, name: me.name, cohort: me.cohort, text, at: Date.now() };
+        this.chat.push(msg); if (this.chat.length > 50) this.chat.shift();
+        this.broadcast(msg);
+      } else if (m.type === 'note') {
+        const text = clean(m.text, 80);
+        let image = null;
+        if (m.image != null) {
+          if (!validImage(m.image)) return send({ type: 'note_rejected', reason: '图片格式不正确或太大了' });
+          image = m.image;
+        }
+        if (!text && !image) return send({ type: 'note_rejected', reason: '留言不能为空' });
+        if (Date.now() - me.lastNoteAt < 5000) return send({ type: 'note_rejected', reason: '留言太频繁，稍等几秒' });
+        if (me.scene !== 'outdoor')
+          return send({ type: 'note_rejected', reason: '留言墙在大门旁，先出去再留言' });
+        if (Math.hypot(me.x - WALL.cx, me.y - WALL.cy) > WALL.radius)
+          return send({ type: 'note_rejected', reason: '要走到大门旁的留言墙边才能留言' });
+        me.lastNoteAt = Date.now();
+        const note = { name: me.name, cohort: me.cohort, text, at: Date.now(), image };
+        const notes = await this.loadNotes();
+        notes.push(note); this.notes = notes.slice(-500);
+        await this.ctx.storage.put('notes', this.notes);
+        this.broadcast({ type: 'note_added', note });
+      }
+    });
+    const leave = () => {
+      if (me && this.players.get(server) === me) {
+        this.actLeave(me, true); this.freeSeat(me);
+        this.players.delete(server);
+        this.broadcast({ type: 'player_left', id: me.id, online: this.players.size });
+        this.broadcastActs();
+      }
+    };
+    server.addEventListener('close', leave);
+    server.addEventListener('error', leave);
+    return new Response(null, { status: 101, webSocket: client });
+  }
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (url.pathname === '/config.js') // 镜像版同源连接（仓库里的 config.js 指向 Render，仅 Netlify 用）
+      return new Response('window.CAMPUS_CONFIG={wsUrl:""};', { headers: { 'content-type': 'text/javascript' } });
+    if (url.pathname === '/ws' || url.pathname === '/health' || url.pathname === '/api/notes' || url.pathname === '/api/weather') {
+      const id = env.CAMPUS_ROOM.idFromName('main-campus');
+      return env.CAMPUS_ROOM.get(id).fetch(request);
+    }
+    return env.ASSETS.fetch(request); // 静态前端（public/）
+  }
+};
