@@ -4,9 +4,13 @@
    世界边界 + 留言墙距离（建筑碰撞仍由前端执行）；其余协议与主版本一致，
    前端 public/ 原样复用，config.js 的 wsUrl 留空（同源）。 */
 const WALL = { cx: 1334, cy: 4106, radius: 210 };
-/* 东西向铁栅栏（与 public/map-data.js FENCE 同步快照）：长楼南边、超市北边，
-   西端近西墙，东端 1391..1481 为 90px 出入口通中轴大道 */
-const FENCE_SEGMENTS = [{ x: 95, y: 1693, w: 1296, h: 14 }];
+/* 铁栅栏（与 public/map-data.js FENCE 同步快照）：两道平行东西向栅栏 +
+   东端封口的长条封闭带，西端接西墙，无开口（北道y=1580、南道y=1820） */
+const FENCE_SEGMENTS = [
+  { x: 70, y: 1573, w: 1411, h: 14 },
+  { x: 70, y: 1813, w: 1411, h: 14 },
+  { x: 1474, y: 1573, w: 14, h: 254 }
+];
 const fenceHits = (x, y, r) => FENCE_SEGMENTS.some(c => {
   const nx = Math.max(c.x, Math.min(x, c.x + c.w));
   const ny = Math.max(c.y, Math.min(y, c.y + c.h));
@@ -23,6 +27,33 @@ const CHECKINS = [
   { id:'library', label:'藏书室门口', x:1949, y:2546, radius:160 }
 ];
 const CHECKIN_TITLE = '校园打卡达人';
+/* 校园墙式电话 + 涂鸦墙 x2（与 public/map-data.js PHONE_WALLS 同步快照）：
+   西墙西南教学楼西侧，东墙东南教学楼东侧（书店北边），各 5 台黄色墙式电话 */
+const PHONE_WALLS = [
+  { id:'west', label:'西南教学楼电话墙', x:86, y:3378, w:252, h:148, cx:212, cy:3452,
+    phones:[116,164,212,260,308].map((cx,i)=>({ id:'west-'+(i+1), wall:'west', n:i+1, cx, cy:3420 })) },
+  { id:'east', label:'东南教学楼电话墙', x:2840, y:3378, w:252, h:148, cx:2966, cy:3452,
+    phones:[2870,2918,2966,3014,3062].map((cx,i)=>({ id:'east-'+(i+1), wall:'east', n:i+1, cx, cy:3420 })) }
+];
+const phoneWallById = id => PHONE_WALLS.find(w => w.id === id) || null;
+const phoneById = id => { for (const w of PHONE_WALLS) {
+  const ph = w.phones.find(p => p.id === id); if (ph) return ph; } return null; };
+const nearPhoneWall = (w, x, y) => !!w && x >= w.x - 110 && x <= w.x + w.w + 110 &&
+  y >= w.y - 80 && y <= w.y + w.h + 130;
+const GRAFFITI_COLORS = ['#6b6b6b', '#222222', '#c0392b', '#2e6fb0', '#000000'];
+function cleanStroke(st) { // 校验并清洗一笔涂鸦，非法返回 null（同主版本）
+  if (!st || typeof st !== 'object' || !Array.isArray(st.p)) return null;
+  if (st.p.length < 2 || st.p.length > 160 || st.p.length % 2) return null;
+  const pts = [];
+  for (let i = 0; i + 1 < st.p.length; i += 2) {
+    const x = Number(st.p[i]), y = Number(st.p[i + 1]);
+    if (!isFinite(x) || !isFinite(y) || x < 0 || x > 1000 || y < 0 || y > 320) return null;
+    pts.push(Math.round(x), Math.round(y));
+  }
+  const w = Number(st.w);
+  if (![3, 6, 9, 12, 18, 36].includes(w)) return null;
+  return { c: GRAFFITI_COLORS.includes(st.c) ? st.c : '#6b6b6b', w, e: st.e ? 1 : 0, p: pts };
+}
 const ANNOUNCE_DEFAULT_HASH = '5b1a0c5a418db37fa8d7828b80b5a94e60921802a3753b198bd2704fd28cb47d';
 async function sha256Hex(t) {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t));
@@ -98,6 +129,9 @@ export class CampusRoom {
     this.weather = null; this.weatherAt = 0; // 深州真实天气缓存（Open-Meteo）
     this.checkins = null;  // { '名字|届别': [spotId] }
     this.announce = undefined; // 公告 {title,body,at} | null
+    this.phoneTaken = new Map(); // phoneId -> playerId（墙式电话占用）
+    this.graffiti = null;        // {east:[stroke],west:[stroke]} 涂鸦笔画
+    this.graffitiSaveTimer = null;
   }
   async loadNotes() {
     if (this.notes) return this.notes;
@@ -130,6 +164,32 @@ export class CampusRoom {
     if (!this.checkins) this.checkins = (await this.ctx.storage.get('checkins')) || {};
     return this.checkins;
   }
+  async loadGraffiti() {
+    if (!this.graffiti) {
+      const g = (await this.ctx.storage.get('graffiti')) || {};
+      this.graffiti = { east: Array.isArray(g.east) ? g.east.slice(-600) : [],
+                        west: Array.isArray(g.west) ? g.west.slice(-600) : [] };
+    }
+    return this.graffiti;
+  }
+  saveGraffitiSoon() { // 笔画频繁，合并落盘（500ms 防抖）
+    clearTimeout(this.graffitiSaveTimer);
+    this.graffitiSaveTimer = setTimeout(() => {
+      this.ctx.storage.put('graffiti', this.graffiti).catch(() => {});
+    }, 500);
+  }
+  phoneBusyObj() {
+    const o = {}; this.phoneTaken.forEach((pid, phone) => { o[phone] = pid; }); return o;
+  }
+  releasePhone(p, silent) {
+    if (!p.phone) return;
+    if (this.phoneTaken.get(p.phone) === p.id) this.phoneTaken.delete(p.phone);
+    p.phone = null;
+    if (!silent) {
+      this.broadcast({ type: 'player_phone', id: p.id, phone: null });
+      this.broadcast({ type: 'phone_state', phones: this.phoneBusyObj() });
+    }
+  }
   async loadAnnounce() {
     if (this.announce === undefined)
       this.announce = (await this.ctx.storage.get('announce')) || null;
@@ -149,7 +209,8 @@ export class CampusRoom {
     return { id: p.id, name: p.name, cohort: p.cohort, gender: p.gender, hair: p.hair,
              x: Math.round(p.x), y: Math.round(p.y), dir: p.dir, moving: p.moving,
              activity: p.activity || null, scene: p.scene || 'outdoor',
-             pose: p.pose || null, seat: p.seat || null, title: p.title || null };
+             pose: p.pose || null, seat: p.seat || null, title: p.title || null,
+             phone: p.phone || null };
   }
   actList() {
     return [...this.activities.values()].map(a => ({
@@ -280,13 +341,14 @@ export class CampusRoom {
           x: SPAWN.x + (Math.random() * 60 - 30), y: SPAWN.y,
           dir: 'up', moving: false, activity: null,
           scene: 'outdoor', pose: null, seat: null, returnX: 0, returnY: 0,
-          lastPosAt: Date.now(), lastChatAt: 0, lastNoteAt: 0, lastReplyAt: 0, lastLikeAt: 0, lastEmoteAt: 0, lastPmAt: 0, lastDormTalkAt: 0, dormTalkIdx: 0, lastDeleteAt: 0, lastAdminAt: 0 };
+          lastPosAt: Date.now(), lastChatAt: 0, lastNoteAt: 0, lastReplyAt: 0, lastLikeAt: 0, lastEmoteAt: 0, lastPmAt: 0, lastDormTalkAt: 0, dormTalkIdx: 0, lastDeleteAt: 0, lastAdminAt: 0, phone: null, lastGraffitiAt: 0 };
         this.players.set(server, me); this.bySecret.set(secret, id);
         send({ type: 'welcome', id, secret, online: this.players.size, serverNow: Date.now(),
           players: [...this.players.values()].map(p => this.pub(p)),
           notes: (await this.loadNotes()).slice(-200), chat: this.chat,
           activities: this.actList(), weather: this.weather,
-          announce: await this.loadAnnounce(), checkins: me.checkins, title: me.title });
+          announce: await this.loadAnnounce(), checkins: me.checkins, title: me.title,
+          phoneBusy: this.phoneBusyObj(), graffiti: await this.loadGraffiti() });
         this.broadcast({ type: 'player_joined', player: this.pub(me), online: this.players.size }, server);
         this.ensureWeather(); // 过期则刷新并广播 weather
         return;
@@ -300,6 +362,7 @@ export class CampusRoom {
         if (me.activity) return reject('先退出活动再进建筑');
         if (Math.hypot(me.x - ent.doorX, me.y - ent.doorY) > 120)
           return reject('要走到' + ent.label + '门口才能进去');
+        this.releasePhone(me);
         const L = INTERIORS[ent.type];
         me.returnX = me.x; me.returnY = me.y;
         me.scene = ent.id; me.x = L.spawn.x; me.y = L.spawn.y;
@@ -393,6 +456,7 @@ export class CampusRoom {
                         ball: z.kind === 'bb' ? { holder: null, state: 'free', x: z.cx, y: z.cy, flight: null } : null };
                   this.activities.set(z.id, a); }
         if (a.members.size >= ACT_CAP[z.kind]) return reject(ACT_FULL_MSG[z.kind]);
+        this.releasePhone(me);
         let slot = 0; while ([...a.members.values()].includes(slot)) slot++;
         a.members.set(me.id, slot);
         me.activity = z.id;
@@ -512,6 +576,10 @@ export class CampusRoom {
         me.x = x; me.y = y; me.lastPosAt = now;
         me.dir = ['up','down','left','right'].includes(m.dir) ? m.dir : me.dir;
         me.moving = !!m.moving;
+        if (me.phone) { // 打着电话走远自动挂断释放
+          const ph = phoneById(me.phone);
+          if (!ph || Math.hypot(me.x - ph.cx, me.y - ph.cy) > 340) this.releasePhone(me);
+        }
         if (me.activity) { // 碰到自由球即得球
           const a = this.activities.get(me.activity);
           if (a && a.kind === 'bb' && a.ball && a.ball.state === 'free' &&
@@ -691,11 +759,45 @@ export class CampusRoom {
         this.announce = { title, body, at: Date.now() };
         await this.ctx.storage.put('announce', this.announce);
         this.broadcast({ type: 'announce', announce: this.announce });
+      } else if (m.type === 'phone_use') {
+        // 拿起墙式电话：须站在电话墙边，每台一台一人（同主版本协议）
+        const reject = reason => send({ type: 'phone_rejected', reason });
+        const ph = phoneById(String(m.phone || ''));
+        if (!ph) return reject('没有这台电话');
+        if (me.scene !== 'outdoor') return reject('电话墙在室外，先出去再打');
+        if (me.activity) return reject('先退出活动再打电话');
+        if (!nearPhoneWall(phoneWallById(ph.wall), me.x, me.y))
+          return reject('要走到电话墙边才能打电话');
+        const taker = this.phoneTaken.get(ph.id);
+        if (taker && taker !== me.id) return reject('这台电话有人在打，换一台吧');
+        if (me.phone && me.phone !== ph.id) this.releasePhone(me, true);
+        me.phone = ph.id; me.moving = false;
+        this.phoneTaken.set(ph.id, me.id);
+        this.broadcast({ type: 'player_phone', id: me.id, phone: ph.id });
+        this.broadcast({ type: 'phone_state', phones: this.phoneBusyObj() });
+      } else if (m.type === 'phone_leave') {
+        this.releasePhone(me);
+      } else if (m.type === 'graffiti_stroke') {
+        // 涂鸦一笔：须站在对应涂鸦墙边，限长限频，广播+持久化
+        const reject = reason => send({ type: 'graffiti_rejected', reason });
+        const wall = phoneWallById(String(m.wall || ''));
+        if (!wall) return reject('没有这面涂鸦墙');
+        if (me.scene !== 'outdoor') return reject('涂鸦墙在室外，先出去再划');
+        if (!nearPhoneWall(wall, me.x, me.y)) return reject('要站在涂鸦墙边才能划');
+        if (Date.now() - me.lastGraffitiAt < 90) return reject('划慢一点');
+        const stroke = cleanStroke(m.stroke);
+        if (!stroke) return reject('这一笔没划上，再试试');
+        me.lastGraffitiAt = Date.now();
+        const all = await this.loadGraffiti();
+        all[wall.id].push(stroke);
+        if (all[wall.id].length > 600) all[wall.id] = all[wall.id].slice(-600);
+        this.saveGraffitiSoon();
+        this.broadcast({ type: 'graffiti_stroke', wall: wall.id, stroke, by: me.id });
       }
     });
     const leave = () => {
       if (me && this.players.get(server) === me) {
-        this.actLeave(me, true); this.freeSeat(me);
+        this.actLeave(me, true); this.freeSeat(me); this.releasePhone(me);
         this.players.delete(server);
         this.broadcast({ type: 'player_left', id: me.id, online: this.players.size });
         this.broadcastActs();

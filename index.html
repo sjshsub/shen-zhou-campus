@@ -56,6 +56,8 @@
     <button type="button" data-emote="clap" title="鼓掌">👏</button>
   </div>
   <button id="btn-checkin" type="button" class="hidden">📍 打卡</button>
+  <button id="btn-phone" type="button" class="hidden">☎️ 打电话</button>
+  <button id="btn-graffiti" type="button" class="hidden">✏️ 涂鸦墙</button>
   <button id="btn-note" type="button" class="hidden">留言</button>
   <button id="btn-activity" type="button" class="hidden">打乒乓球</button>
   <button id="btn-activity-leave" type="button" class="hidden">退出活动</button>
@@ -107,6 +109,40 @@
         <button id="announce-clear" type="button">撤下公告</button>
       </div>
     </div>
+  </div>
+
+  <div id="phone-panel" class="hidden">
+    <div class="panel-head">☎️ <span id="phone-title">校园电话</span>
+      <button id="phone-close" type="button">×</button></div>
+    <div id="phone-select"></div>
+    <div id="phone-display">拿起听筒，拨个号码吧</div>
+    <div id="phone-talk" class="hidden"></div>
+    <div id="phone-keys"></div>
+    <div class="phone-btns">
+      <button id="phone-call" type="button">📞 拨打</button>
+      <button id="phone-next" type="button" class="hidden">下一句</button>
+      <button id="phone-hangup" type="button">挂断</button>
+    </div>
+  </div>
+  <div id="graffiti-panel" class="hidden">
+    <div class="panel-head">✏️ <span id="graffiti-title">涂鸦墙</span>
+      <button id="graffiti-close" type="button">×</button></div>
+    <canvas id="graffiti-canvas" width="1000" height="320"></canvas>
+    <div class="graffiti-tools">
+      <span class="graffiti-colors">
+        <button type="button" data-color="#6b6b6b" title="铅笔灰"></button>
+        <button type="button" data-color="#222222" title="黑"></button>
+        <button type="button" data-color="#c0392b" title="红"></button>
+        <button type="button" data-color="#2e6fb0" title="蓝"></button>
+      </span>
+      <span class="graffiti-widths">
+        <button type="button" data-width="3">细</button>
+        <button type="button" data-width="6">中</button>
+        <button type="button" data-width="12">粗</button>
+      </span>
+      <button id="graffiti-erase" type="button">🧽 橡皮</button>
+    </div>
+    <p class="graffiti-tip">用手指在墙上划，划的大家都能看见，也会一直留着</p>
   </div>
   <div id="photo-modal" class="hidden">
     <div class="photo-card">

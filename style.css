@@ -329,3 +329,50 @@ input{font-family:inherit}
 /* 节日主题留言墙 */
 .wall-card.festival{background:linear-gradient(180deg,#fff3e0,#fdf8ec);border:3px solid #d94f30}
 .wall-card.festival .wall-head{color:#b03a2a}
+
+/* 校园墙式电话 + 涂鸦墙 */
+#btn-phone{position:fixed;left:50%;bottom:118px;transform:translateX(-50%);z-index:6;
+  background:#d9940d;color:#fff;font-size:17px;font-weight:700;padding:12px 30px;
+  border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.4);white-space:nowrap}
+#btn-graffiti{position:fixed;left:50%;bottom:176px;transform:translateX(-50%);z-index:6;
+  background:#5a6570;color:#fff;font-size:16px;font-weight:700;padding:11px 28px;
+  border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.4);white-space:nowrap}
+#phone-panel,#graffiti-panel{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);
+  z-index:16;background:rgba(12,22,38,.96);border-radius:18px;padding:14px 16px;
+  width:min(360px,94vw);box-shadow:0 12px 40px rgba(0,0,0,.5)}
+#graffiti-panel{width:min(560px,96vw)}
+#phone-panel .panel-head,#graffiti-panel .panel-head{font-weight:700;font-size:16px;
+  display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+#phone-close,#graffiti-close{background:none;color:#fff;font-size:22px;padding:0 4px}
+#phone-select{display:flex;gap:7px;margin-bottom:10px}
+#phone-select button{flex:1;padding:8px 0;font-size:13px;font-weight:700;
+  background:#f5a623;color:#4a3200;border:2px solid transparent}
+#phone-select button.on{border-color:#fff;background:#ffc93c}
+#phone-select button:disabled{background:#5a6570;color:#cfd6dd;cursor:not-allowed}
+#phone-display{background:#20351f;color:#b6ffb0;border-radius:10px;padding:11px 12px;
+  font-size:17px;letter-spacing:2px;text-align:center;min-height:46px;
+  font-family:"Courier New",monospace}
+#phone-talk{background:#fff;color:#26303a;border-radius:12px;padding:11px 13px;
+  font-size:15px;line-height:1.55;margin-top:10px}
+#phone-talk .who{font-weight:700;color:#b03a2a}
+#phone-keys{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
+#phone-keys button{padding:13px 0;font-size:19px;font-weight:700;
+  background:rgba(255,255,255,.13);color:#fff}
+#phone-keys button:active{background:rgba(255,255,255,.32)}
+.phone-btns{display:flex;gap:8px}
+.phone-btns button{flex:1;padding:13px 0;font-size:16px;font-weight:700;color:#fff}
+#phone-call{background:#2e7d4f}
+#phone-next{background:#2e6fb0}
+#phone-hangup{background:#c0392b}
+#graffiti-canvas{width:100%;aspect-ratio:1000/320;display:block;border-radius:10px;
+  background:#f4f1e8;touch-action:none;cursor:crosshair}
+.graffiti-tools{display:flex;align-items:center;gap:12px;margin-top:11px;flex-wrap:wrap}
+.graffiti-colors{display:flex;gap:7px}
+.graffiti-colors button{width:34px;height:34px;border-radius:50%;border:3px solid transparent;padding:0}
+.graffiti-colors button.on{border-color:#fff;transform:scale(1.12)}
+.graffiti-widths{display:flex;gap:6px}
+.graffiti-widths button{background:rgba(255,255,255,.13);color:#fff;padding:8px 13px;font-size:14px}
+.graffiti-widths button.on{background:#f5a623;color:#4a3200;font-weight:700}
+#graffiti-erase{background:rgba(255,255,255,.13);color:#fff;padding:8px 14px;font-size:14px}
+#graffiti-erase.on{background:#f5a623;color:#4a3200;font-weight:700}
+.graffiti-tip{font-size:12px;opacity:.75;margin:9px 0 0;text-align:center}

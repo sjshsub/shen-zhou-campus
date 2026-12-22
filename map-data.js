@@ -142,14 +142,54 @@
     return { x: z.cx + ((slot % 5) - 2) * 56, y: z.cy + (slot < 5 ? -34 : 40) };
   }
 
-  /* 东西向铁栅栏（卫星图：连通教学楼/宿舍楼南边、超市北边）：
-     西端近西墙，东端到中部南北中轴大道西缘，东端留 90px 出入口
-     （不堵食堂/超市门口与雕像，南北经出入口或大道通行）。
-     长楼南缘 y=1511、超市北缘 y=1892，栅栏线取中间空地 y=1700。 */
-  var FENCE = { y: 1700, x1: 95, x2: px(1100) - 114, gateW: 90, segments: [] };
-  FENCE.gateX = FENCE.x2 - FENCE.gateW; // 出入口 x 1391..1481
-  FENCE.segments.push({ x: FENCE.x1, y: FENCE.y - 7,
-    w: FENCE.gateX - FENCE.x1, h: 14 });
+  /* 铁栅栏（用户附图纠正：没有开口，黑线怎么画就怎么做）：
+     两道平行的东西向栅栏形成一个长条封闭带——北道在连通长楼南侧空地
+     (y=1580，长楼南缘1511以南)，南道在超市北侧 (y=1820，超市北缘1892以北)，
+     两道东端在中轴大道西缘 (x=1481) 连起来封口，西端都接到西墙。
+     南北通行绕东边中轴大道走。 */
+  var FENCE = { x1: 70, x2: px(1100) - 114, yNorth: 1580, ySouth: 1820, segments: [] };
+  FENCE.segments.push(
+    { x: FENCE.x1, y: FENCE.yNorth - 7, w: FENCE.x2 - FENCE.x1, h: 14 }, // 北道
+    { x: FENCE.x1, y: FENCE.ySouth - 7, w: FENCE.x2 - FENCE.x1, h: 14 }, // 南道
+    { x: FENCE.x2 - 7, y: FENCE.yNorth - 7, w: 14,
+      h: FENCE.ySouth - FENCE.yNorth + 14 });                            // 东端封口
+
+
+
+  /* 校园墙式电话 + 涂鸦墙 x2（用户站位照片）：
+     西墙在西南教学楼西侧，东墙在东南教学楼东侧（书店北边一带）。
+     每面白墙一排 5 台黄色墙式电话机，墙下半部是可涂鸦区（graffiti 矩形，
+     笔画坐标归一化 1000x320）；墙体有碰撞，贴建筑侧不挡南北通道，
+     玩家站在墙南侧打电话/涂鸦。 */
+  function phoneWall(id, label, x, y) {
+    var w = { id:id, label:label, x:x, y:y, w:252, h:148, radius:215, phones:[] };
+    w.cx = x + w.w / 2; w.cy = y + w.h / 2;
+    w.graffiti = { x:x + 10, y:y + 80, w:w.w - 20, h:60 };
+    for (var i = 0; i < 5; i++)
+      w.phones.push({ id:id + '-' + (i + 1), wall:id, n:i + 1,
+                      cx:x + 30 + i * 48, cy:y + 42 });
+    return w;
+  }
+  var PHONE_WALLS = [
+    phoneWall('west', '西南教学楼电话墙', 86, 3378),
+    phoneWall('east', '东南教学楼电话墙', 2840, 3378)
+  ];
+  function phoneWallById(id) {
+    for (var i = 0; i < PHONE_WALLS.length; i++)
+      if (PHONE_WALLS[i].id === id) return PHONE_WALLS[i];
+    return null;
+  }
+  function phoneById(id) {
+    for (var i = 0; i < PHONE_WALLS.length; i++)
+      for (var j = 0; j < PHONE_WALLS[i].phones.length; j++)
+        if (PHONE_WALLS[i].phones[j].id === id) return PHONE_WALLS[i].phones[j];
+    return null;
+  }
+  // 是否在电话墙边（服务端打电话/涂鸦校验与前端按钮共用）
+  function nearPhoneWall(w, x, y) {
+    return !!w && x >= w.x - 110 && x <= w.x + w.w + 110 &&
+           y >= w.y - 80 && y <= w.y + w.h + 130;
+  }
 
   // 大门石柱 + 雕像基座 + 乒乓球台 + 绿化带 + 铁栅栏碰撞（小矩形，玩家可绕行）
   var EXTRA_COLLIDERS = [
@@ -157,7 +197,8 @@
     { x: STATUE.x, y: STATUE.y, w: STATUE.w, h: STATUE.h } // 陶行知雕像基座
   ].concat(TT_TABLES.map(function (t) { return { x:t.x, y:t.y, w:t.w, h:t.h }; }))
    .concat(GREENBELT.segments)
-   .concat(FENCE.segments);
+   .concat(FENCE.segments)
+   .concat(PHONE_WALLS.map(function (w) { return { x:w.x, y:w.y, w:w.w, h:w.h }; }));
 
   function colliders() {
     return BUILDINGS.map(function (b) { return { x:b.x, y:b.y, w:b.w, h:b.h }; })
@@ -424,7 +465,8 @@
   return { SCALE:SCALE, WORLD:WORLD, SPAWN:SPAWN, WALL:WALL, BUILDINGS:BUILDINGS,
            CHECKINS:CHECKINS, checkinById:checkinById,
            STATUE:STATUE, TRACK:TRACK, COURTS:COURTS, TT_TABLES:TT_TABLES,
-           GREENBELT:GREENBELT, FENCE:FENCE, BASKETBALL:BASKETBALL, BADMINTON:BADMINTON,
+           GREENBELT:GREENBELT, FENCE:FENCE, PHONE_WALLS:PHONE_WALLS,
+           phoneWallById:phoneWallById, phoneById:phoneById, nearPhoneWall:nearPhoneWall, BASKETBALL:BASKETBALL, BADMINTON:BADMINTON,
            ZONES:ZONES, zoneById:zoneById, nearZone:nearZone, zoneSpot:zoneSpot,
            colliders:colliders, hits:hits,
            INTERIORS:INTERIORS, ENTRANCES:ENTRANCES,
