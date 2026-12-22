@@ -1562,19 +1562,22 @@ function onMsg(m) {
       renderWall();
       toast(m.reason || '点赞失败'); break; }
     case 'note_deleted': {
+      pendingDeletes.delete(deleteKey(m.noteId, m.replyId));
       if (m.replyId) {
-        const n = notes.find(x => x.id === m.noteId);
-        if (n) n.replies = (n.replies || []).filter(r => r.id !== m.replyId);
+        const n = notes.find(x => String(x.id) === String(m.noteId));
+        if (n) n.replies = (n.replies || []).filter(r => String(r.id) !== String(m.replyId));
       } else {
-        notes = notes.filter(x => x.id !== m.noteId);
+        notes = notes.filter(x => String(x.id) !== String(m.noteId));
         expandedNotes.delete(m.noteId);
       }
       renderWall();
       if (!$('wall-panel').classList.contains('hidden'))
         toast(m.replyId ? '回复已删除' : '留言已删除');
       break; }
-    case 'note_delete_rejected':
-      toast(m.reason || '删除失败'); break;
+    case 'note_delete_rejected': {
+      restorePendingDelete(m.noteId, m.replyId); // 服务端拒绝：恢复乐观移除的留言/回复
+      renderWall();
+      toast(m.reason || '删除失败'); break; }
     case 'admin_unlocked':
       adminMode = true;
       $('btn-admin').textContent = '🛠 管理中';
@@ -1713,33 +1716,67 @@ function likeBtn(noteId, replyId, item) {
 function isMine(item) { // 作者本人：名字+届别与当前玩家一致
   return item.name === me.name && String(item.cohort) === String(me.cohort);
 }
-let armedDelete = null; // {key, until} 两段式删除确认（不用原生 confirm，手机/自动化浏览器不可靠）
-function deleteBtn(noteId, replyId, item) { // 本人或管理模式才显示删除按钮
-  if (!isMine(item) && !adminMode) return null;
-  const key = noteId + ':' + (replyId || '');
-  const armed = armedDelete && armedDelete.key === key && Date.now() < armedDelete.until;
+// 两段式删除确认：状态存全局 Map + 按钮 dataset，renderWall 重渲染不丢失（不用原生 confirm）
+const armedDeletes = new Map();   // key -> 确认截止时间
+const pendingDeletes = new Map(); // key -> {note,index,reply,replyIndex} 乐观移除待服务端确认
+function deleteKey(noteId, replyId) { return String(noteId) + ':' + (replyId == null ? '' : String(replyId)); }
+function restorePendingDelete(noteId, replyId) {
+  const key = deleteKey(noteId, replyId);
+  const p = pendingDeletes.get(key);
+  if (!p) return;
+  pendingDeletes.delete(key);
+  if (p.reply) {
+    const n = notes.find(x => String(x.id) === String(noteId));
+    if (n && !(n.replies || []).some(r => String(r.id) === String(p.reply.id))) {
+      n.replies = n.replies || [];
+      n.replies.splice(Math.min(p.replyIndex, n.replies.length), 0, p.reply);
+    }
+  } else if (!notes.some(x => String(x.id) === String(p.note.id))) {
+    notes.splice(Math.min(p.index, notes.length), 0, p.note);
+  }
+}
+function deleteBtn(noteId, replyId, item) { // 删除按钮只显示在自己发的留言/回复上
+  if (!isMine(item)) return null;
+  const key = deleteKey(noteId, replyId);
+  const armed = (armedDeletes.get(key) || 0) > Date.now();
   const b = document.createElement('button');
   b.className = 'delete-btn' + (armed ? ' confirm' : ''); b.type = 'button';
+  b.dataset.deleteKey = key;
+  b.dataset.armed = armed ? '1' : '';
   b.textContent = armed ? '确认删除？' : '🗑 删除';
   b.title = replyId ? '删除这条回复' : '删除这条留言';
-  b.onclick = () => {
+  b.addEventListener('click', e => {
+    e.preventDefault(); e.stopPropagation();
     if (!wsReady()) return toast('还没连上服务器，稍等一下');
-    if (!armedDelete || armedDelete.key !== key || Date.now() >= armedDelete.until) {
-      armedDelete = { key, until: Date.now() + 3000 };
-      b.classList.add('confirm'); b.textContent = '确认删除？';
+    const now = Date.now();
+    const isArmed = b.dataset.armed === '1' || (armedDeletes.get(key) || 0) > now;
+    if (!isArmed) {
+      armedDeletes.set(key, now + 8000);
+      b.dataset.armed = '1'; b.classList.add('confirm'); b.textContent = '确认删除？';
       toast(replyId ? '再点一次确认删除这条回复' : '再点一次确认删除（回复也会一起删）');
-      setTimeout(() => { // 3秒没再点就恢复
-        if (armedDelete && armedDelete.key === key && Date.now() >= armedDelete.until) {
-          armedDelete = null; renderWall();
-        }
-      }, 3100);
+      setTimeout(() => {
+        if ((armedDeletes.get(key) || 0) <= Date.now()) { armedDeletes.delete(key); renderWall(); }
+      }, 8100);
       return;
     }
-    armedDelete = null;
-    const msg = { type: 'note_delete', noteId, replyId: replyId || undefined };
-    if (adminMode) msg.code = adminCode;
-    if (!send(msg)) toast('还没连上服务器，稍等一下');
-  };
+    armedDeletes.delete(key);
+    // 乐观移除：立刻消失，服务端拒绝再恢复
+    if (replyId) {
+      const n = notes.find(x => String(x.id) === String(noteId));
+      const idx = n ? (n.replies || []).findIndex(r => String(r.id) === String(replyId)) : -1;
+      if (idx >= 0) pendingDeletes.set(key, { reply: n.replies[idx], replyIndex: idx }),
+        n.replies.splice(idx, 1);
+    } else {
+      const idx = notes.findIndex(x => String(x.id) === String(noteId));
+      if (idx >= 0) pendingDeletes.set(key, { note: notes[idx], index: idx }),
+        notes.splice(idx, 1);
+    }
+    renderWall();
+    if (!send({ type: 'note_delete', noteId, replyId: replyId || undefined })) {
+      restorePendingDelete(noteId, replyId); renderWall();
+      toast('还没连上服务器，稍等一下');
+    }
+  });
   return b;
 }
 function renderWall() {
@@ -1855,7 +1892,7 @@ function renderWall() {
   list.scrollTop = scrollTop;
   $('wall-send').disabled = !near;
   $('wall-img-btn').disabled = !near;
-  $('wall-hint').textContent = adminMode ? '管理模式：所有留言和回复都能删除，点右上「管理中」退出。'
+  $('wall-hint').textContent = adminMode ? '管理模式已开启（删除按钮只显示在自己发的留言/回复上）。'
     : near ? '你就在留言墙边，可以贴留言、回复和点赞，自己的留言可删除。'
     : '走到大门旁的留言墙边，才能贴留言和回复（点赞、删自己的留言不限位置）。';
 }
