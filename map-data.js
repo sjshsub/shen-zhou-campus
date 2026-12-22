@@ -50,9 +50,14 @@
     { id:'wall', label:'留言墙', x:WALL.x, y:WALL.y, w:WALL.w, h:WALL.h, floors:0, special:'wall' }
   ];
 
-  // 大门石柱碰撞（小矩形，玩家可从柱两侧进出）
+  // 陶行知雕像：超市东南草坪，cx 为中心，baseY 为基座底边；基座占地即碰撞
+  var STATUE = { cx:950, baseY:1706, w:104, h:44 };
+  STATUE.x = STATUE.cx - STATUE.w / 2; STATUE.y = STATUE.baseY - STATUE.h;
+
+  // 大门石柱 + 雕像基座碰撞（小矩形，玩家可绕行）
   var EXTRA_COLLIDERS = [
-    { x:1078, y:2928, w:44, h:56 } // 门柱
+    { x:1078, y:2928, w:44, h:56 }, // 门柱
+    { x:STATUE.x, y:STATUE.y, w:STATUE.w, h:STATUE.h } // 陶行知雕像基座
   ];
 
   var TRACK = { cx:1020, cy:540, rx:800, ry:330 };       // 操场椭圆
@@ -76,6 +81,6 @@
     }
     return false;
   }
-  return { WORLD:WORLD, SPAWN:SPAWN, WALL:WALL, BUILDINGS:BUILDINGS,
+  return { WORLD:WORLD, SPAWN:SPAWN, WALL:WALL, BUILDINGS:BUILDINGS, STATUE:STATUE,
            TRACK:TRACK, COURTS:COURTS, colliders:colliders, hits:hits };
 });

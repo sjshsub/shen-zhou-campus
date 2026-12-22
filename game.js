@@ -123,7 +123,9 @@ const trees = [];
     const x = 90 + rnd() * (M.WORLD.w - 180), y = 90 + rnd() * (M.WORLD.h - 180);
     const inTrack = ((x - M.TRACK.cx) / (M.TRACK.rx + 40)) ** 2 + ((y - M.TRACK.cy) / (M.TRACK.ry + 40)) ** 2 < 1;
     const onRoad = Math.abs(x - 1100) < 110 || Math.abs(y - 1115) < 55;
-    if (inTrack || onRoad || M.hits(x, y, 26)) continue;
+    const st = M.STATUE;
+    const nearStatue = Math.abs(x - st.cx) < 120 && y > st.baseY - 210 && y < st.baseY + 50;
+    if (inTrack || onRoad || nearStatue || M.hits(x, y, 26)) continue;
     trees.push({ x, y, s: .8 + rnd() * .7 });
   }
 })();
@@ -232,6 +234,51 @@ function drawWall(g, b) {
   });
   label(g, '留言墙', b.x + b.w / 2, b.y - 16);
 }
+function drawStatue(g) {
+  const st = M.STATUE, cx = st.cx, baseY = st.baseY;
+  // 地面石板 + 阴影
+  g.fillStyle = 'rgba(0,0,0,.2)';
+  g.beginPath(); g.ellipse(cx + 6, baseY + 8, 74, 13, 0, 0, 7); g.fill();
+  g.fillStyle = '#cfc8b4'; g.fillRect(cx - 74, baseY - 8, 148, 18);
+  g.fillStyle = '#bdb49c'; g.fillRect(cx - 74, baseY + 6, 148, 4);
+  // 红棕色石质基座 + 白色顶板
+  g.fillStyle = '#7a4636'; g.fillRect(st.x, st.y, st.w, st.h);
+  g.fillStyle = '#65382b'; g.fillRect(cx + 30, st.y, st.w / 2 - 30, st.h); // 右侧暗面
+  g.strokeStyle = 'rgba(0,0,0,.25)'; g.lineWidth = 2;
+  g.strokeRect(st.x + 5, st.y + 5, st.w - 10, st.h - 10);
+  g.fillStyle = '#e8e2d4'; g.fillRect(cx - 60, st.y - 11, 120, 12);
+  g.fillStyle = '#cfc8b8'; g.fillRect(cx - 60, st.y - 2, 120, 3);
+  // 白色大理石立像：长袍垂到脚面、双手背在身后（正面不见手）
+  const fy = st.y - 11; // 脚底（顶板上表面）
+  g.fillStyle = '#ddd8ca'; // 两侧衣袖（手在背后）
+  g.beginPath(); g.moveTo(cx - 24, fy - 66); g.lineTo(cx - 33, fy - 8); g.lineTo(cx - 24, fy - 4); g.lineTo(cx - 19, fy - 60); g.closePath(); g.fill();
+  g.beginPath(); g.moveTo(cx + 24, fy - 66); g.lineTo(cx + 33, fy - 8); g.lineTo(cx + 24, fy - 4); g.lineTo(cx + 19, fy - 60); g.closePath(); g.fill();
+  g.fillStyle = '#f2efe6'; // 长袍主体（梯形下摆）
+  g.beginPath(); g.moveTo(cx - 21, fy - 74); g.lineTo(cx + 21, fy - 74);
+  g.lineTo(cx + 29, fy); g.lineTo(cx - 29, fy); g.closePath(); g.fill();
+  g.fillStyle = '#e0dacb'; // 右侧阴影面
+  g.beginPath(); g.moveTo(cx + 8, fy - 74); g.lineTo(cx + 21, fy - 74);
+  g.lineTo(cx + 29, fy); g.lineTo(cx + 12, fy); g.closePath(); g.fill();
+  g.strokeStyle = 'rgba(150,145,130,.8)'; g.lineWidth = 2; // 衣褶
+  [[-14,-70,-20,-4],[0,-68,-2,-4],[14,-70,20,-4]].forEach(p => {
+    g.beginPath(); g.moveTo(cx + p[0], fy + p[1]); g.lineTo(cx + p[2], fy + p[3]); g.stroke();
+  });
+  g.strokeStyle = '#b9b2a0'; // 立领 + 门襟
+  g.beginPath(); g.moveTo(cx - 7, fy - 76); g.lineTo(cx, fy - 66); g.lineTo(cx + 7, fy - 76); g.stroke();
+  g.beginPath(); g.moveTo(cx, fy - 66); g.lineTo(cx, fy - 30); g.stroke();
+  g.fillStyle = '#e6e1d2'; g.fillRect(cx - 24, fy - 5, 13, 5); g.fillRect(cx + 11, fy - 5, 13, 5); // 鞋尖
+  // 头：圆眼镜、背头
+  g.fillStyle = '#efe9dc'; g.fillRect(cx - 12, fy - 100, 24, 27);
+  g.fillStyle = '#d8d2c2'; g.fillRect(cx - 12, fy - 102, 24, 8); // 头发
+  g.fillRect(cx - 14, fy - 92, 3, 8); g.fillRect(cx + 11, fy - 92, 3, 8); // 耳朵
+  g.strokeStyle = '#5a564c'; g.lineWidth = 2; // 圆眼镜
+  g.beginPath(); g.arc(cx - 6.5, fy - 87, 5.5, 0, 7); g.stroke();
+  g.beginPath(); g.arc(cx + 6.5, fy - 87, 5.5, 0, 7); g.stroke();
+  g.beginPath(); g.moveTo(cx - 1, fy - 88); g.lineTo(cx + 1, fy - 88); g.stroke();
+  g.fillStyle = '#5a564c';
+  g.fillRect(cx - 7.5, fy - 88, 2, 2); g.fillRect(cx + 5.5, fy - 88, 2, 2); // 眼
+  g.fillRect(cx - 4, fy - 78, 8, 2); // 嘴
+}
 function drawGate(g) {
   const gx = 1100, gy = 2956;
   g.fillStyle = '#5b5f66'; g.fillRect(56, gy - 6, M.WORLD.w - 112, 12);  // 南围墙线
@@ -332,6 +379,8 @@ function drawMinimap() {
   mm.strokeStyle = '#b23a2a'; mm.lineWidth = 5;
   mm.beginPath(); mm.ellipse(M.TRACK.cx * sx, M.TRACK.cy * sy, M.TRACK.rx * sx, M.TRACK.ry * sy, 0, 0, 7); mm.stroke();
   M.BUILDINGS.forEach(b => { mm.fillStyle = b.roof || '#c9bfa5'; mm.fillRect(b.x * sx, b.y * sy, Math.max(2, b.w * sx), Math.max(2, b.h * sy)); });
+  mm.fillStyle = '#fff'; mm.strokeStyle = '#e8b93c'; mm.lineWidth = 1.6; // 陶行知雕像标记
+  mm.beginPath(); mm.arc(M.STATUE.cx * sx, M.STATUE.baseY * sy, 3.2, 0, 7); mm.fill(); mm.stroke();
   mm.fillStyle = '#ffd23f';
   others.forEach(p => { mm.beginPath(); mm.arc(p.x * sx, p.y * sy, 2.4, 0, 7); mm.fill(); });
   mm.fillStyle = '#fff'; mm.strokeStyle = '#c0392b'; mm.lineWidth = 2;
@@ -598,8 +647,11 @@ function frame(now) {
   const drawables = [...M.BUILDINGS].sort((a, b) => (a.y + a.h) - (b.y + b.h));
   drawables.forEach(b => drawBuilding(ctx, b));
   drawGate(ctx);
-  const sorted = [...others.values(), ...(entered ? [me] : [])].sort((a, b) => a.y - b.y);
-  sorted.forEach(p => drawPlayer(ctx, p, p === me));
+  // 人物与雕像按 y 排序：站在雕像北边的人会被雕像挡住，南边的人在雕像前
+  const sorted = [...others.values(), ...(entered ? [me] : [])]
+    .map(p => ({ y: p.y, p })).concat([{ y: M.STATUE.baseY, statue: true }])
+    .sort((a, b) => a.y - b.y);
+  sorted.forEach(it => it.statue ? drawStatue(ctx) : drawPlayer(ctx, it.p, it.p === me));
   if (entered) drawMinimap();
 }
 requestAnimationFrame(frame);
