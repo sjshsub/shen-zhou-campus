@@ -444,23 +444,76 @@ function drawGround(g, cam) {
     });
   });
 }
+
+function layoutOf(p) {
+  if (!p.scene || p.scene === 'outdoor') return null;
+  const ent = M.entranceById(p.scene);
+  return ent ? M.INTERIORS[ent.type] : null;
+}
+/* 躺姿：按床位几何绘制（上铺画在上层床面、下铺画在下层），返回名字牌 y */
+function drawLying(g, p, seat) {
+  const L = layoutOf(p);
+  const f = L && seat && L.furniture.find(fr =>
+    (fr.kind === 'bunk' || fr.kind === 'bed') &&
+    seat.x >= fr.x - 6 && seat.x <= fr.x + fr.w + 6 &&
+    seat.y >= fr.y - 6 && seat.y <= fr.y + fr.h + 6);
+  const bx = f ? f.x : p.x - 92, bw = f ? f.w : 176;
+  const bunk = f && f.kind === 'bunk';
+  const upper = bunk && seat.y < f.y + f.h / 2;
+  const layerH = bunk ? f.h / 2 : (f ? f.h : 84);
+  const cy = f ? f.y + (bunk ? (upper ? f.h / 4 : f.h * 3 / 4) : f.h / 2) : p.y;
+  const headX = bx + 30;                       // 枕头在床头（左侧）
+  const bodyH = Math.min(34, layerH - 8);
+  // 被子：盖住下半身，颜色与床品区分，带身体轮廓起伏
+  const quiltX = bx + 74, quiltW = bw - 84;
+  g.fillStyle = '#2e8a7a';
+  roundRect(g, quiltX, cy - bodyH / 2, quiltW, bodyH, 12); g.fill();
+  g.fillStyle = '#3aa892';
+  g.beginPath(); g.ellipse(quiltX + quiltW * .38, cy - bodyH / 2 + 4, quiltW * .34, 10, 0, Math.PI, 0); g.fill();
+  g.strokeStyle = 'rgba(20,90,78,.55)'; g.lineWidth = 2.4;
+  roundRect(g, quiltX, cy - bodyH / 2, quiltW, bodyH, 12); g.stroke();
+  g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 2;   // 被子褶皱
+  [0.3, 0.55, 0.8].forEach(k => {
+    g.beginPath(); g.moveTo(quiltX + quiltW * k, cy - bodyH / 2 + 5);
+    g.lineTo(quiltX + quiltW * k - 4, cy + bodyH / 2 - 5); g.stroke();
+  });
+  // 校服上身：白藏青拼色 + 青蓝横条，露在被子外
+  g.fillStyle = '#ffffff';
+  roundRect(g, headX + 10, cy - bodyH / 2 + 2, 52, bodyH - 4, 10); g.fill();
+  g.fillStyle = '#232c4a'; g.fillRect(headX + 10, cy - bodyH / 2 + 2, 16, bodyH - 4);
+  g.fillStyle = '#1aa6b8'; g.fillRect(headX + 38, cy - bodyH / 2 + 2, 7, bodyH - 4);
+  g.strokeStyle = 'rgba(35,44,74,.45)'; g.lineWidth = 2;
+  roundRect(g, headX + 10, cy - bodyH / 2 + 2, 52, bodyH - 4, 10); g.stroke();
+  g.fillStyle = '#f2c79b';                                    // 手搭在被子上
+  g.beginPath(); g.arc(quiltX + 12, cy + 6, 6, 0, 7); g.fill();
+  // 头：枕在枕头上，头发按发型，闭眼
+  g.fillStyle = '#f6cf9f';
+  g.beginPath(); g.arc(headX, cy, 15, 0, 7); g.fill();
+  const hc = (p.hair === 'm3' || p.hair === 'f3') ? '#4a3220' : '#26221f';
+  g.fillStyle = hc;
+  g.beginPath(); g.arc(headX - 2, cy - 3, 14.5, Math.PI * .75, Math.PI * 1.95); g.fill();
+  g.fillRect(headX - 16, cy - 12, 9, 20);                     // 脑后头发
+  if (p.gender === 'female') {                                // 辫子垂在枕边
+    roundRect(g, headX - 18, cy + 4, 8, 24, 4); g.fill();
+    g.fillStyle = '#c0392b'; g.fillRect(headX - 18, cy + 24, 8, 4);
+  }
+  g.strokeStyle = '#26303a'; g.lineWidth = 2.2;               // 闭眼 + 嘴
+  g.beginPath(); g.arc(headX + 6, cy - 2, 4, Math.PI * .15, Math.PI * .85); g.stroke();
+  g.beginPath(); g.arc(headX + 9, cy + 6, 3, Math.PI * .2, Math.PI * .8); g.stroke();
+  g.font = 'bold 16px "PingFang SC","Microsoft YaHei",sans-serif';
+  g.fillStyle = 'rgba(70,100,170,.95)'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('Z z', headX + 20, cy - 30 - Math.sin(Date.now() / 600) * 3);
+  return { y: cy - 66, x: bx + bw / 2 };                     // 名字牌在床上方居中
+}
 function drawPlayer(g, p, isMe) {
-  g.fillStyle = 'rgba(0,0,0,.25)';
-  g.beginPath(); g.ellipse(p.x, p.y + 3, 15, 6, 0, 0, 7); g.fill();
+  if (p.pose !== 'lie') { // 躺床上不画地面影子
+    g.fillStyle = 'rgba(0,0,0,.25)';
+    g.beginPath(); g.ellipse(p.x, p.y + 3, 15, 6, 0, 0, 7); g.fill();
+  }
   const seat = seatOf(p);
-  if (p.pose === 'lie') { // 躺姿：头在枕头上，身体盖被子
-    const headSide = p.dir === 'left' ? 1 : -1;
-    g.fillStyle = '#4a6b9e';
-    roundRect(g, p.x - 52, p.y - 17, 104, 34, 12); g.fill();           // 被子
-    g.fillStyle = '#5d82b5'; roundRect(g, p.x - 52, p.y - 17, 104, 12, 8); g.fill();
-    g.fillStyle = '#f6cf9f';
-    g.beginPath(); g.arc(p.x + headSide * 58, p.y - 2, 13, 0, 7); g.fill(); // 头
-    g.fillStyle = '#26221f';
-    g.beginPath(); g.arc(p.x + headSide * 62, p.y - 7, 11, Math.PI * .9, Math.PI * 1.9); g.fill(); // 头发
-    g.fillStyle = '#26303a'; g.fillRect(p.x + headSide * 52, p.y - 3, 6, 2); // 闭眼
-    g.font = '15px "PingFang SC","Microsoft YaHei",sans-serif';
-    g.fillStyle = 'rgba(90,120,180,.9)'; g.textAlign = 'center';
-    g.fillText('Z z', p.x + headSide * 58, p.y - 30 - Math.sin(Date.now() / 600) * 3);
+  let lieTagY = null;
+  if (p.pose === 'lie') { // 躺姿：对准床位绘制，头枕枕头、校服上身露出、被子盖腿
+    lieTagY = drawLying(g, p, seat);
   } else {
     const eating = seat && seat.action === 'eat';
     const bobY = eating ? Math.abs(Math.sin(Date.now() / 260)) * 2.4 : 0; // 吃饭头微动
@@ -497,9 +550,11 @@ function drawPlayer(g, p, isMe) {
   g.font = 'bold 19px "PingFang SC","Microsoft YaHei",sans-serif';
   const w = g.measureText(tag).width + 18;
   g.fillStyle = isMe ? 'rgba(39,75,115,.92)' : 'rgba(12,22,38,.78)';
-  roundRect(g, p.x - w / 2, p.y - 86, w, 30, 8); g.fill();
+  const tagY = lieTagY !== null ? lieTagY.y : p.y - 86;
+  const tagX = lieTagY !== null ? lieTagY.x : p.x;
+  roundRect(g, tagX - w / 2, tagY, w, 30, 8); g.fill();
   g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText(tag, p.x, p.y - 70);
+  g.fillText(tag, tagX, tagY + 16);
   if (p.bubble && Date.now() - p.bubbleAt < 4200) {
     g.font = '17px "PingFang SC","Microsoft YaHei",sans-serif';
     const bw = Math.min(300, g.measureText(p.bubble).width + 22);
@@ -768,7 +823,7 @@ function drawInterior(g, L, players, now) {
   // 家具 / NPC / 玩家按底边 y 排序（遮挡关系）
   const items = L.furniture.map(f => ({ y: f.y + f.h, f }))
     .concat(L.npcs.map(n => ({ y: n.y, npc: n })))
-    .concat(players.map(p => ({ y: p.y, p })))
+    .concat(players.map(p => ({ y: p.pose ? 1e9 + p.y : p.y, p }))) // 坐/躺的人画在家具之上，不被床桌盖住
     .sort((a, b) => a.y - b.y);
   items.forEach(it => {
     if (it.f) drawFurniture(g, it.f);
