@@ -89,7 +89,43 @@ const clean = (s, n) => String(s || '').replace(/[\u0000-\u001f<>]/g, '').trim()
 const validImage = u => typeof u === 'string' && u.length <= 300000 &&
   /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(u);
 const pub = p => ({ id: p.id, name: p.name, cohort: p.cohort, gender: p.gender,
-  hair: p.hair, x: Math.round(p.x), y: Math.round(p.y), dir: p.dir, moving: p.moving });
+  hair: p.hair, x: Math.round(p.x), y: Math.round(p.y), dir: p.dir, moving: p.moving,
+  activity: p.activity || null });
+
+/* ---------- 互动运动（乒乓球/篮球/羽毛球）服务端权威状态 ----------
+   每区独立：tt/bd 需2人（1人等待，2人开打），bb 1-10人即打。
+   广播 {type:'activities', serverNow, list:[{zone,kind,state,startedAt,seed,
+   players:[{id,slot}]}]}；客户端用 seed+startedAt 确定性推算动画，全员一致。 */
+const ACT_CAP = { tt: 2, bd: 2, bb: 10 };
+const activities = new Map(); // zoneId -> {zone,kind,state,startedAt,seed,members:Map id->slot}
+const actList = () => [...activities.values()].map(a => ({
+  zone: a.zone, kind: a.kind, state: a.state, startedAt: a.startedAt, seed: a.seed,
+  players: [...a.members.entries()].map(([id, slot]) => ({ id, slot }))
+    .sort((x, y) => x.slot - y.slot) }));
+function broadcastActs() {
+  broadcast({ type: 'activities', serverNow: Date.now(), list: actList() });
+}
+function actRefresh(a) { // 按人数更新 waiting/playing
+  const n = a.members.size;
+  if (n === 0) { activities.delete(a.zone); return; }
+  const need = a.kind === 'bb' ? 1 : 2;
+  if (n >= need) {
+    if (a.state !== 'playing') {
+      a.state = 'playing'; a.startedAt = Date.now();
+      a.seed = crypto.randomBytes(4).readUInt32LE(0);
+    }
+  } else { a.state = 'waiting'; a.startedAt = null; }
+}
+function actLeave(p, silent) { // 退出/断线/走远共用
+  if (!p.activity) return;
+  const a = activities.get(p.activity);
+  p.activity = null;
+  if (a) { a.members.delete(p.id); actRefresh(a); }
+  if (!silent) broadcastActs();
+}
+const ACT_WAIT_MSG = { tt: '快叫你的朋友一起来打乒乓球', bd: '快叫你的朋友一起来打羽毛球' };
+const ACT_FULL_MSG = { tt: '这张乒乓球桌已经满了，可以在旁边观战',
+  bd: '羽毛球场已经有两个人了，可以在旁边观战', bb: '这个篮球场已经满了，可以在旁边观战' };
 
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 512 * 1024 });
 function broadcast(obj, exceptId) {
@@ -121,22 +157,73 @@ wss.on('connection', ws => {
       let secret = id ? m.secret : crypto.randomBytes(24).toString('hex');
       if (!id) id = crypto.randomBytes(8).toString('hex');
       const old = players.get(id);
-      if (old && old.ws !== ws) { try { old.ws.close(); } catch (e) {} }
+      if (old && old.ws !== ws) { actLeave(old, true); try { old.ws.close(); } catch (e) {} }
       me = { id, secret, ws, name, cohort,
         gender: m.gender === 'female' ? 'female' : 'male',
         hair: /^[mf][1-4]$/.test(m.hair || '') ? m.hair : 'm1',
         x: M.SPAWN.x + (Math.random() * 60 - 30), y: M.SPAWN.y,
-        dir: 'up', moving: false, lastPosAt: Date.now(), lastChatAt: 0, lastNoteAt: 0 };
+        dir: 'up', moving: false, activity: null,
+        lastPosAt: Date.now(), lastChatAt: 0, lastNoteAt: 0 };
       players.set(id, me); bySecret.set(secret, id);
-      send({ type: 'welcome', id, secret, online: players.size,
-        players: [...players.values()].map(pub), notes: notesCache, chat: chatHistory });
+      send({ type: 'welcome', id, secret, online: players.size, serverNow: Date.now(),
+        players: [...players.values()].map(pub), notes: notesCache, chat: chatHistory,
+        activities: actList() });
       broadcast({ type: 'player_joined', player: pub(me), online: players.size }, id);
       return;
     }
     if (!me) return; // 未 join 的连接不能做任何事（聊天/留言都以连接身份为准，忽略客户端自报 id）
+    if (m.type === 'activity_join') {
+      const z = M.zoneById(String(m.zone || ''));
+      const reject = reason => send({ type: 'activity_rejected', zone: m.zone, reason });
+      if (!z) return reject('没有这个活动区');
+      if (me.activity === z.id) return reject('你已经在这里了');
+      if (me.activity) return reject('你已经在参加一个活动了，先退出再来');
+      // 距离校验用服务端记录的位置，防冒充/远程加入
+      if (!M.nearZone(z, me.x, me.y)) return reject('要走近一点才能加入');
+      let a = activities.get(z.id);
+      if (!a) {
+        a = { zone: z.id, kind: z.kind, state: 'waiting', startedAt: null, seed: 0,
+              members: new Map() };
+        activities.set(z.id, a);
+      }
+      if (a.members.size >= ACT_CAP[z.kind]) return reject(ACT_FULL_MSG[z.kind]);
+      let slot = 0; while ([...a.members.values()].includes(slot)) slot++;
+      a.members.set(me.id, slot);
+      me.activity = z.id;
+      const spot = M.zoneSpot(z, slot); // 落点到活动站位，动画接管位置
+      me.x = spot.x; me.y = spot.y; me.moving = false; me.lastPosAt = Date.now();
+      dirty.add(me.id);
+      actRefresh(a);
+      send({ type: 'activity_joined', zone: z.id, kind: z.kind, state: a.state, slot,
+        message: a.state === 'waiting' ? ACT_WAIT_MSG[z.kind] : null });
+      broadcastActs();
+      return;
+    }
+    if (m.type === 'activity_leave') {
+      if (me.activity) {
+        // 客户端报退出落点（动画当前位置），校验在活动区附近才接受
+        const z = M.zoneById(me.activity);
+        const x = Number(m.x), y = Number(m.y);
+        actLeave(me, true);
+        if (z && isFinite(x) && isFinite(y) && !M.hits(x, y, 14) &&
+            Math.hypot(x - z.cx, y - z.cy) < 420) { me.x = x; me.y = y; }
+        me.moving = false; me.lastPosAt = Date.now();
+        dirty.add(me.id);
+        send({ type: 'activity_left', x: Math.round(me.x), y: Math.round(me.y) });
+        broadcastActs();
+      }
+      return;
+    }
     if (m.type === 'pos') {
       const x = Number(m.x), y = Number(m.y);
       if (!isFinite(x) || !isFinite(y)) return;
+      if (me.activity) {
+        const a = activities.get(me.activity);
+        const z = M.zoneById(me.activity);
+        if (a && a.state === 'playing') return; // 动画接管，忽略位置上报（不拉回）
+        if (z && !M.nearZone(z, x, y)) actLeave(me); // 等待中走远，自动取消等待
+        else if (a) return; // 等待中站在站位，忽略上报
+      }
       const now = Date.now(), dt = Math.max((now - me.lastPosAt) / 1000, .05);
       const dist = Math.hypot(x - me.x, y - me.y);
       if (dist > MAX_SPEED * dt + 40) { // 瞬移/加速：拉回
@@ -187,8 +274,10 @@ wss.on('connection', ws => {
   });
   ws.on('close', () => {
     if (me && players.get(me.id) === me) {
+      actLeave(me, true); // 断线自动退出活动
       players.delete(me.id);
       broadcast({ type: 'player_left', id: me.id, online: players.size });
+      broadcastActs();
     }
   });
 });

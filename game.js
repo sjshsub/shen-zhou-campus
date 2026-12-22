@@ -125,7 +125,9 @@ const trees = [];
     const onRoad = Math.abs(x - 1100) < 110 || Math.abs(y - 1115) < 55;
     const st = M.STATUE;
     const nearStatue = Math.abs(x - st.cx) < 120 && y > st.baseY - 210 && y < st.baseY + 50;
-    if (inTrack || onRoad || nearStatue || M.hits(x, y, 26)) continue;
+    const inSports = (x > 1440 && x < 2160 && y > 280 && y < 930) || // 篮球场+乒乓球桌区+绿化带
+                     (Math.abs(x - M.BADMINTON.cx) < 290 && Math.abs(y - M.BADMINTON.cy) < 180);
+    if (inTrack || onRoad || nearStatue || inSports || M.hits(x, y, 26)) continue;
     trees.push({ x, y, s: .8 + rnd() * .7 });
   }
 })();
@@ -337,6 +339,54 @@ function drawGround(g, cam) {
   }
   label(g, '操场', tr.cx, tr.cy - tr.ry + 40);
   label(g, '篮球场', ct.x + ct.w / 2, ct.y - 26);
+  // 羽毛球：草坪中央临时球网（南北向）+ 场地线
+  const bd = M.BADMINTON;
+  g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = 3;
+  g.strokeRect(bd.cx - 190, bd.cy - 110, 380, 220);
+  g.beginPath(); g.moveTo(bd.cx - 190, bd.cy); g.lineTo(bd.cx + 190, bd.cy); g.stroke();
+  g.strokeStyle = 'rgba(240,248,255,.85)'; g.lineWidth = 2;
+  for (let ny = bd.cy - 110; ny <= bd.cy + 110; ny += 11) {
+    g.beginPath(); g.moveTo(bd.cx - 3, ny); g.lineTo(bd.cx + 3, ny); g.stroke();
+  }
+  g.fillStyle = '#f4f8ff'; g.fillRect(bd.cx - 4, bd.cy - 114, 8, 228); // 网上沿白带
+  g.fillStyle = '#5a4632';
+  g.fillRect(bd.cx - 5, bd.cy - 122, 10, 16); g.fillRect(bd.cx - 5, bd.cy + 106, 10, 16); // 网柱
+  label(g, '羽毛球', bd.cx, bd.cy - 142);
+  // 乒乓球桌区：浅色硬化地面 + 12 张浅灰石质球台
+  g.fillStyle = '#d8d2c2'; g.fillRect(1462, 802, 688, 88);
+  g.strokeStyle = 'rgba(150,142,120,.5)'; g.lineWidth = 2;
+  for (let gx = 1462; gx <= 2150; gx += 86) { g.beginPath(); g.moveTo(gx, 802); g.lineTo(gx, 890); g.stroke(); }
+  M.TT_TABLES.forEach(t => {
+    g.fillStyle = 'rgba(0,0,0,.22)'; g.fillRect(t.x + 4, t.y + 6, t.w, t.h);
+    g.fillStyle = '#9a9a94'; // 石质桌腿
+    g.fillRect(t.x + 8, t.y + t.h - 3, 10, 7); g.fillRect(t.x + t.w - 18, t.y + t.h - 3, 10, 7);
+    g.fillStyle = '#dcdcd8'; g.fillRect(t.x, t.y, t.w, t.h); // 浅灰石质台面
+    g.fillStyle = '#c9c9c4'; g.fillRect(t.x, t.y + t.h - 6, t.w, 6);
+    g.strokeStyle = '#ffffff'; g.lineWidth = 2.4;
+    g.strokeRect(t.x + 3, t.y + 3, t.w - 6, t.h - 6);
+    g.beginPath(); g.moveTo(t.x + 3, t.cy); g.lineTo(t.x + t.w - 3, t.cy); g.stroke();
+    g.fillStyle = 'rgba(120,120,114,.35)'; // 石纹斑点
+    [[14,8],[30,20],[52,9],[62,21],[22,13]].forEach(p => g.fillRect(t.x + p[0], t.y + p[1], 3, 2));
+    g.fillStyle = '#3c4a42'; g.fillRect(t.cx - 2, t.y - 4, 4, t.h + 8); // 中网
+    g.fillStyle = '#222'; g.fillRect(t.cx - 3, t.y - 6, 6, 5); g.fillRect(t.cx - 3, t.y + t.h + 1, 6, 5);
+  });
+  label(g, '乒乓球桌', 1560, 782);
+  // 长绿化带：与老师宿舍等长，灌木绿篱 + 两条小路缺口
+  const gb = M.GREENBELT;
+  g.fillStyle = '#4e8f3f'; g.fillRect(gb.x, gb.y, gb.w, gb.h);
+  gb.segments.forEach(seg => {
+    for (let bx = seg.x + 12; bx < seg.x + seg.w - 6; bx += 24) {
+      const off = ((bx * 37) % 11) - 5;
+      g.fillStyle = '#2f6b33';
+      g.beginPath(); g.arc(bx, gb.y + 15 + off, 13, 0, 7); g.fill();
+      g.fillStyle = '#3d8543';
+      g.beginPath(); g.arc(bx - 4, gb.y + 10 + off, 8, 0, 7); g.fill();
+      g.fillStyle = '#57a04e';
+      g.beginPath(); g.arc(bx + 3, gb.y + 8 + off, 4.5, 0, 7); g.fill();
+    }
+  });
+  g.fillStyle = '#ddd3b8'; // 小路缺口
+  g.fillRect(1680, gb.y - 2, 44, gb.h + 4); g.fillRect(1880, gb.y - 2, 44, gb.h + 4);
   // 围墙
   g.strokeStyle = '#9a8f78'; g.lineWidth = 12;
   g.strokeRect(50, 50, M.WORLD.w - 100, M.WORLD.h - 100);
@@ -354,6 +404,32 @@ function drawPlayer(g, p, isMe) {
   g.fillStyle = 'rgba(0,0,0,.25)';
   g.beginPath(); g.ellipse(p.x, p.y + 3, 15, 6, 0, 0, 7); g.fill();
   drawAvatar(g, p.x, p.y, { gender: p.gender, hair: p.hair, dir: p.dir, walk: p.moving ? p.walk : 0, scale: 1.12 });
+  if (p.actKind === 'tt' || p.actKind === 'bd') { // 手持球拍，挥拍时前伸
+    const side = p.dir === 'left' ? -1 : 1;
+    const ext = 13 + (p.swing || 0) * 15;
+    const px = p.x + side * ext, py = p.y - 26 - (p.swing || 0) * 9;
+    g.strokeStyle = '#8a5a3b'; g.lineWidth = 3.4;
+    g.beginPath(); g.moveTo(p.x + side * 10, p.y - 18); g.lineTo(px, py); g.stroke();
+    if (p.actKind === 'tt') {
+      g.fillStyle = '#b03030'; g.beginPath(); g.ellipse(px + side * 5, py - 3, 8, 9.5, 0, 0, 7); g.fill();
+      g.fillStyle = '#7a1f1f'; g.beginPath(); g.ellipse(px + side * 5, py - 3, 5, 6.5, 0, 0, 7); g.fill();
+    } else {
+      g.strokeStyle = '#d7dde2'; g.lineWidth = 2.6;
+      g.beginPath(); g.ellipse(px + side * 9, py - 8, 9, 12, side * .5, 0, 7); g.stroke();
+      g.lineWidth = 1; g.strokeStyle = 'rgba(230,240,250,.8)';
+      for (let i = -2; i <= 2; i++) {
+        g.beginPath(); g.moveTo(px + side * 9 + i * 3.4, py - 18); g.lineTo(px + side * 9 + i * 3.4, py + 2); g.stroke();
+      }
+    }
+  }
+  if (p.actWait) {
+    g.font = 'bold 16px "PingFang SC","Microsoft YaHei",sans-serif';
+    const wt = '等待朋友…', ww = g.measureText(wt).width + 16;
+    g.fillStyle = 'rgba(30,122,70,.92)';
+    roundRect(g, p.x - ww / 2, p.y - 122, ww, 27, 8); g.fill();
+    g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(wt, p.x, p.y - 108);
+  }
   const tag = `${p.name} · ${p.cohort}届`;
   g.font = 'bold 19px "PingFang SC","Microsoft YaHei",sans-serif';
   const w = g.measureText(tag).width + 18;
@@ -379,6 +455,8 @@ function drawMinimap() {
   mm.strokeStyle = '#b23a2a'; mm.lineWidth = 5;
   mm.beginPath(); mm.ellipse(M.TRACK.cx * sx, M.TRACK.cy * sy, M.TRACK.rx * sx, M.TRACK.ry * sy, 0, 0, 7); mm.stroke();
   M.BUILDINGS.forEach(b => { mm.fillStyle = b.roof || '#c9bfa5'; mm.fillRect(b.x * sx, b.y * sy, Math.max(2, b.w * sx), Math.max(2, b.h * sy)); });
+  mm.fillStyle = '#dcdcd8'; // 乒乓球桌
+  M.TT_TABLES.forEach(t => mm.fillRect(t.x * sx, t.y * sy, 3, 1.8));
   mm.fillStyle = '#fff'; mm.strokeStyle = '#e8b93c'; mm.lineWidth = 1.6; // 陶行知雕像标记
   mm.beginPath(); mm.arc(M.STATUE.cx * sx, M.STATUE.baseY * sy, 3.2, 0, 7); mm.fill(); mm.stroke();
   mm.fillStyle = '#ffd23f';
@@ -386,6 +464,251 @@ function drawMinimap() {
   mm.fillStyle = '#fff'; mm.strokeStyle = '#c0392b'; mm.lineWidth = 2;
   mm.beginPath(); mm.arc(me.x * sx, me.y * sy, 4, 0, 7); mm.fill(); mm.stroke();
 }
+
+/* ---------- 互动运动：乒乓球 / 篮球 / 羽毛球 ----------
+   服务端广播活动状态（参与者槽位、startedAt、seed），各客户端用确定性
+   动画函数按服务器时间推算人物与球的位置，所有人看到的一致。 */
+let activities = [], serverOffset = 0;
+const serverNow = () => Date.now() + serverOffset;
+const ACT_WAIT_MSG = { tt: '快叫你的朋友一起来打乒乓球 🏓', bd: '快叫你的朋友一起来打羽毛球 🏸' };
+const ACT_FULL_MSG = { tt: '这张乒乓球桌已经满了，在旁边观战吧 🏓',
+  bd: '羽毛球场已经有两个人了，在旁边观战吧 🏸', bb: '这个篮球场已经满了，在旁边观战吧 🏀' };
+function myActivity() {
+  return activities.find(a => a.players.some(p => p.id === me.id)) || null;
+}
+function actOf(zoneId) { return activities.find(a => a.zone === zoneId) || null; }
+// 确定性伪随机（mulberry32），同 seed+cycle 各客户端结果一致
+function actRng(seed) {
+  let s = seed | 0;
+  return () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+const clamp01 = v => Math.max(0, Math.min(1, v));
+const easeIO = v => { v = clamp01(v); return v * v * (3 - 2 * v); };
+const lerp = (a, b, f) => a + (b - a) * f;
+
+/* 乒乓球/羽毛球回合动画：一回合多次来回击球，偶尔打丢（飞出/下网），
+   丢球后有人走过去捡球再回来继续。返回 {players:{slot:姿态}, ball} */
+function rallyAnim(a, z, t) {
+  const tt = a.kind === 'tt';
+  const half = tt ? 54 : 150, hitDur = tt ? .58 : .95;
+  const baseY = z.cy + (tt ? 8 : 0);
+  // 逐回合推进到当前时间（回合时长由 seed 决定，确定性）
+  let cycle = 0, guard = 0;
+  while (guard++ < 200000) {
+    const r = actRng((a.seed ^ Math.imul(cycle + 1, 2654435761)) | 0);
+    const hits = 4 + Math.floor(r() * 6);              // 4-9 板
+    const miss = r() < .45;
+    const missFly = r() < .6;                          // 飞出界 / 下网
+    const yOff = []; for (let i = 0; i < hits; i++) yOff.push((r() - .5) * (tt ? 22 : 130));
+    const rallyDur = hits * hitDur;
+    const cycleDur = rallyDur + (miss ? 2.4 : .7);
+    if (t < cycleDur) {
+      const startSide = cycle % 2;                     // 发球方交替（slot 0/1）
+      const P = [0, 1].map(slot => ({ x: z.cx + (slot === 0 ? -half : half),
+        y: baseY + Math.sin(t * 2.3 + slot * 2.1) * 3,
+        dir: slot === 0 ? 'right' : 'left', moving: false, swing: 0, bend: 0 }));
+      let ball = null;
+      if (t < rallyDur) {
+        const i = Math.min(hits - 1, Math.floor(t / hitDur)), f = (t - i * hitDur) / hitDur;
+        const from = (startSide + i) % 2, to = 1 - from;
+        const lastMiss = miss && i === hits - 1;
+        P[from].swing = clamp01(1 - f * 3.2);
+        P[from].y = baseY + yOff[i] * .55;
+        P[to].y = baseY + (i + 1 < hits ? yOff[i + 1] : yOff[i]) * .55;
+        const x0 = z.cx + (from === 0 ? -half + 8 : half - 8);
+        let x1 = z.cx + (to === 0 ? -half + 8 : half - 8);
+        if (lastMiss && missFly) x1 = z.cx + (to === 0 ? -half - 84 : half + 84); // 打飞
+        if (lastMiss && !missFly) x1 = z.cx + (from === 0 ? -14 : 14);            // 下网
+        const bx = lerp(x0, x1, f), by = lerp(z.cy + (i ? yOff[i - 1] : 0), z.cy + yOff[i], f);
+        let bz;
+        if (tt) { // 抛物线 + 台面弹跳
+          bz = f < .65 ? 26 + 30 * Math.sin(Math.PI * f / .65) - 10 * (f / .65)
+                       : 16 + 12 * ((f - .65) / .35) + 8 * Math.sin(Math.PI * (f - .65) / .35);
+          if (lastMiss) bz = Math.max(3, bz * (1 - f * .8));
+        } else {
+          bz = 32 + 96 * Math.sin(Math.PI * f);
+          if (lastMiss && !missFly) bz = 32 + 40 * Math.sin(Math.PI * f) - 30 * f * f; // 挂网掉落
+          if (lastMiss && missFly) bz = Math.max(3, bz * (1 - f * .75));
+        }
+        ball = { x: bx, y: by, z: bz, kind: a.kind };
+      } else if (!miss) { // 回合间歇：下一发球方持球小颠
+        const srv = (startSide + 1) % 2;
+        ball = { x: P[srv].x + (srv === 0 ? 16 : -16), y: P[srv].y - 4,
+                 z: 24 + Math.abs(Math.sin((t - rallyDur) * 9)) * 12, kind: a.kind };
+      } else { // 捡球：球落地，相关一方走过去捡回来
+        const ft = t - rallyDur;
+        const from = (startSide + hits - 1) % 2, to = 1 - from;
+        const fetcher = missFly ? to : from;
+        const restX = missFly ? z.cx + (to === 0 ? -half - 84 : half + 84)
+                              : z.cx + (from === 0 ? -16 : 16);
+        const restY = z.cy + yOff[hits - 1] + (tt ? 14 : 26);
+        const home = { x: z.cx + (fetcher === 0 ? -half : half), y: baseY };
+        const fp = P[fetcher];
+        if (ft < .9) { const f = easeIO(ft / .9);
+          fp.x = lerp(home.x, restX, f); fp.y = lerp(home.y, restY, f); fp.moving = true;
+        } else if (ft < 1.25) { fp.x = restX; fp.y = restY; fp.bend = 1; // 弯腰捡球
+        } else if (ft < 2.15) { const f = easeIO((ft - 1.25) / .9);
+          fp.x = lerp(restX, home.x, f); fp.y = lerp(restY, home.y, f); fp.moving = true;
+        }
+        if (fp.moving) fp.dir = Math.abs(restX - home.x) > 4
+          ? ((ft < .9 ? restX > home.x : restX < home.x) ? 'right' : 'left') : fp.dir;
+        const held = ft >= 1.25;
+        ball = { x: held ? fp.x + (fetcher === 0 ? 14 : -14) : restX,
+                 y: held ? fp.y - 6 : restY, z: held ? 22 : 3, kind: a.kind };
+      }
+      return { players: { 0: P[0], 1: P[1] }, ball };
+    }
+    t -= cycleDur; cycle++;
+  }
+  return { players: {}, ball: null };
+}
+
+/* 篮球动画：6 秒一回合，跑位/运球/传球/投篮（进框或弹框），人数越多越热闹 */
+function basketballAnim(a, z, t) {
+  const slots = a.players.map(p => p.slot).sort((x, y) => x - y);
+  const n = slots.length;
+  const cycle = Math.floor(t / 6), ct = t - cycle * 6;
+  const r = actRng((a.seed ^ Math.imul(cycle + 7, 40503)) | 0);
+  const score = r() < .55, hoopSide = cycle % 2;
+  const FORM = [[-122,-38],[-58,44],[0,-52],[58,44],[122,-38],
+                [-122,44],[122,44],[0,54],[-58,-56],[58,-56]];
+  const point = (slot, phase) => {
+    const f = FORM[(slot + phase) % FORM.length];
+    return { x: z.cx + f[0], y: z.cy + f[1] };
+  };
+  const phase = Math.min(3, Math.floor(ct / 1.5)), pf = clamp01((ct - phase * 1.5) / 1.05);
+  const P = {};
+  slots.forEach(slot => {
+    const p0 = point(slot, phase + cycle), p1 = point(slot, phase + cycle + 1);
+    const f = easeIO(pf);
+    const x = lerp(p0.x, p1.x, f), y = lerp(p0.y, p1.y, f);
+    P[slot] = { x, y, dir: p1.x >= p0.x ? 'right' : 'left',
+                moving: pf > 0 && pf < 1 && Math.hypot(p1.x - p0.x, p1.y - p0.y) > 8,
+                swing: 0, bend: 0 };
+  });
+  const holderAt = ph => slots[(cycle * 2 + ph) % n];
+  const hoop = z.hoops[hoopSide];
+  let ball;
+  const dribble = slot => ({ x: P[slot].x + (P[slot].dir === 'left' ? -15 : 15),
+    y: P[slot].y - 2, z: 4 + Math.abs(Math.sin(ct * 10)) * 24, kind: 'bb' });
+  const pass = (s0, s1, f) => ({ x: lerp(P[s0].x, P[s1].x, f),
+    y: lerp(P[s0].y - 14, P[s1].y - 14, f), z: 30 + 26 * Math.sin(Math.PI * f), kind: 'bb' });
+  if (ct < 1.2) ball = dribble(holderAt(0));
+  else if (ct < 1.5) ball = pass(holderAt(0), holderAt(1), (ct - 1.2) / .3);
+  else if (ct < 2.7) ball = dribble(holderAt(1));
+  else if (ct < 3.0) ball = pass(holderAt(1), holderAt(2), (ct - 2.7) / .3);
+  else if (ct < 4.2) ball = dribble(holderAt(2));
+  else if (ct < 4.95) { // 投篮抛物线
+    const sh = P[holderAt(2)], f = (ct - 4.2) / .75;
+    P[holderAt(2)].swing = clamp01(1 - Math.abs(f - .15) * 4);
+    P[holderAt(2)].dir = hoop.x >= sh.x ? 'right' : 'left';
+    ball = { x: lerp(sh.x, hoop.x, f), y: lerp(sh.y - 30, hoop.y - 34, f),
+             z: 34 + 92 * Math.sin(Math.PI * Math.min(1, f * 1.12)), kind: 'bb' };
+  } else if (ct < 5.55) { // 进框下落 / 弹框飞出
+    const f = (ct - 4.95) / .6;
+    ball = score
+      ? { x: hoop.x, y: hoop.y - 30 + f * 26, z: Math.max(4, 40 * (1 - f)), kind: 'bb' }
+      : { x: hoop.x + (hoopSide === 0 ? 46 : -46) * f, y: hoop.y - 26 + f * 34,
+          z: Math.max(4, 42 * (1 - f) + 14 * Math.sin(Math.PI * f)), kind: 'bb' };
+  } else { // 落地弹跳，回合结束
+    const f = (ct - 5.55) / .45;
+    ball = { x: hoop.x + (score ? 6 : (hoopSide === 0 ? 52 : -52)),
+             y: hoop.y + (score ? 2 : 12), z: 4 + Math.abs(Math.sin(f * 9)) * 12 * (1 - f), kind: 'bb' };
+  }
+  return { players: P, ball };
+}
+
+/* 计算某活动的当前动画姿态：{slot:姿态} + 球；等待中站站位 */
+function activityAnim(a) {
+  const z = M.zoneById(a.zone);
+  if (!z) return { players: {}, ball: null };
+  if (a.state !== 'playing' || !a.startedAt) {
+    const P = {};
+    a.players.forEach(p => { const s = M.zoneSpot(z, p.slot);
+      P[p.slot] = { x: s.x, y: s.y, dir: p.slot === 0 ? 'right' : 'left',
+                    moving: false, swing: 0, bend: 0, wait: true }; });
+    return { players: P, ball: a.kind === 'tt'
+      ? { x: z.cx, y: z.cy, z: 18, kind: 'tt' } : null };
+  }
+  const t = Math.max(0, (serverNow() - a.startedAt) / 1000);
+  return a.kind === 'bb' ? basketballAnim(a, z, t) : rallyAnim(a, z, t);
+}
+function drawBall(g, b) {
+  g.fillStyle = 'rgba(0,0,0,.28)';
+  g.beginPath(); g.ellipse(b.x, b.y + 3, b.kind === 'bb' ? 10 : 6, 3.4, 0, 0, 7); g.fill();
+  const y = b.y - b.z;
+  if (b.kind === 'tt') {
+    g.fillStyle = '#fff'; g.beginPath(); g.arc(b.x, y, 4.4, 0, 7); g.fill();
+    g.fillStyle = '#e8b93c'; g.beginPath(); g.arc(b.x - 1.2, y - 1.2, 1.6, 0, 7); g.fill();
+  } else if (b.kind === 'bd') { // 羽毛球：球头+羽毛
+    g.fillStyle = '#fff'; g.beginPath(); g.arc(b.x, y, 4, 0, 7); g.fill();
+    g.strokeStyle = 'rgba(245,250,255,.95)'; g.lineWidth = 2;
+    for (let i = -2; i <= 2; i++) {
+      g.beginPath(); g.moveTo(b.x, y); g.lineTo(b.x + i * 3.4, y - 11); g.stroke();
+    }
+  } else { // 篮球
+    g.fillStyle = '#e07a2a'; g.beginPath(); g.arc(b.x, y, 9.5, 0, 7); g.fill();
+    g.strokeStyle = '#8a4a16'; g.lineWidth = 1.8;
+    g.beginPath(); g.arc(b.x, y, 9.5, 0, 7); g.stroke();
+    g.beginPath(); g.moveTo(b.x - 9.5, y); g.lineTo(b.x + 9.5, y); g.stroke();
+    g.beginPath(); g.moveTo(b.x, y - 9.5); g.lineTo(b.x, y + 9.5); g.stroke();
+  }
+}
+
+/* 活动按钮：靠近活动区出现，文案随人数变化；活动中显示退出+等待提示 */
+let currentZone = null, lastActUiAt = 0;
+function zoneNearMe() {
+  for (const z of M.BASKETBALL) if (M.nearZone(z, me.x, me.y)) return z;
+  if (M.nearZone(M.BADMINTON, me.x, me.y)) return M.BADMINTON;
+  let best = null, bd = 1e9;
+  for (const t of M.TT_TABLES) {
+    const d = Math.hypot(me.x - t.cx, me.y - t.cy);
+    if (d <= 135 && d < bd) { bd = d; best = t; }
+  }
+  return best;
+}
+function updateActivityUI(now) {
+  if (now - lastActUiAt < 120) return;
+  lastActUiAt = now;
+  const btn = $('btn-activity'), leave = $('btn-activity-leave'), prompt = $('activity-prompt');
+  const mine = entered ? myActivity() : null;
+  if (mine) {
+    btn.classList.add('hidden'); leave.classList.remove('hidden');
+    if (mine.state === 'waiting') {
+      prompt.textContent = ACT_WAIT_MSG[mine.kind] || '快叫你的朋友一起来玩';
+      prompt.classList.remove('hidden');
+    } else prompt.classList.add('hidden');
+    currentZone = null;
+    return;
+  }
+  leave.classList.add('hidden'); prompt.classList.add('hidden');
+  currentZone = entered ? zoneNearMe() : null;
+  if (!currentZone) { btn.classList.add('hidden'); return; }
+  const a = actOf(currentZone.id), n = a ? a.players.length : 0;
+  const cap = currentZone.kind === 'bb' ? 10 : 2;
+  const label = currentZone.kind === 'tt' ? (n === 0 ? '🏓 打乒乓球' : '🏓 加入打球')
+    : currentZone.kind === 'bd' ? (n === 0 ? '🏸 打羽毛球' : '🏸 加入打球')
+    : (n === 0 ? '🏀 打篮球' : '🏀 加入打篮球');
+  btn.textContent = n >= cap ? label.replace(/打|加入打/, '已满员 · ') : label;
+  btn.classList.toggle('full', n >= cap);
+  btn.classList.remove('hidden');
+}
+function leaveActivity() {
+  if (!myActivity()) return;
+  send({ type: 'activity_leave', x: Math.round(me.x), y: Math.round(me.y) });
+  activities = activities.map(a => ({ ...a, players: a.players.filter(p => p.id !== me.id) }))
+    .filter(a => a.players.length);
+  lastActUiAt = 0;
+}
+$('btn-activity').onclick = () => {
+  if (!currentZone) return;
+  if (!wsOpen) return toast('还没连上服务器，稍等一下');
+  const a = actOf(currentZone.id), cap = currentZone.kind === 'bb' ? 10 : 2;
+  if (a && a.players.length >= cap) return toast(ACT_FULL_MSG[currentZone.kind]);
+  send({ type: 'activity_join', zone: currentZone.id });
+};
+$('btn-activity-leave').onclick = leaveActivity;
 
 /* ---------- 网络 ---------- */
 let ws = null, wsOpen = false, reconnectMs = 1500, connectStartedAt = 0, wakeTimer = null;
@@ -431,6 +754,8 @@ function onMsg(m) {
       others.clear();
       (m.players || []).forEach(p => { if (p.id !== me.id) others.set(p.id, { ...p, tx: p.x, ty: p.y }); });
       notes = m.notes || []; onlineCount = m.online || others.size + 1;
+      activities = m.activities || [];
+      if (m.serverNow) serverOffset = m.serverNow - Date.now();
       $('chat-list').innerHTML = '';
       (m.chat || []).forEach(addChat);
       addSys('已进入校园，和大家打个招呼吧');
@@ -455,6 +780,19 @@ function onMsg(m) {
       notes.push(m.note); renderWall(); toast('留言已贴上墙，所有人都能看到'); break;
     case 'note_rejected':
       toast(m.reason || '留言失败'); break;
+    case 'activities':
+      activities = m.list || [];
+      if (m.serverNow) serverOffset = m.serverNow - Date.now();
+      lastActUiAt = 0;
+      break;
+    case 'activity_joined':
+      toast(m.message || '开始打球！动摇杆可以退出');
+      lastActUiAt = 0;
+      break;
+    case 'activity_rejected':
+      toast(m.reason || '加入失败'); break;
+    case 'activity_left':
+      me.x = m.x; me.y = m.y; lastActUiAt = 0; break;
     case 'correction':
       me.x = m.x; me.y = m.y; break;
     case 'error':
@@ -609,28 +947,59 @@ let lastT = performance.now(), lastSent = 0, lastSentPos = { x: -1, y: -1 };
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min((now - lastT) / 1000, .05); lastT = now;
+  // 活动动画姿态（所有在线玩家一致推算）
+  const actPose = new Map(), actBalls = [];
+  activities.forEach(a => {
+    const anim = activityAnim(a);
+    a.players.forEach(p => {
+      const pose = anim.players[p.slot];
+      if (pose) actPose.set(p.id, { ...pose, kind: a.kind });
+    });
+    if (anim.ball) actBalls.push(anim.ball);
+  });
   if (entered) {
     const v = inputVec();
-    me.moving = !!(v.x || v.y);
-    if (me.moving) {
-      me.dir = Math.abs(v.x) > Math.abs(v.y) ? (v.x > 0 ? 'right' : 'left') : (v.y > 0 ? 'down' : 'up');
-      const nx = me.x + v.x * SPEED * dt, ny = me.y + v.y * SPEED * dt;
-      if (!M.hits(nx, me.y, 14)) me.x = nx;
-      if (!M.hits(me.x, ny, 14)) me.y = ny;
-      me.walk += dt * 11;
-    }
-    // 位置同步约5Hz，仅移动时发
-    if (wsOpen && now - lastSent > 200 &&
-        (Math.hypot(me.x - lastSentPos.x, me.y - lastSentPos.y) > 2 || me.moving !== lastSentPos.moving)) {
-      send({ type: 'pos', x: Math.round(me.x), y: Math.round(me.y), dir: me.dir, moving: me.moving });
-      lastSent = now; lastSentPos = { x: me.x, y: me.y, moving: me.moving };
+    let mine = myActivity();
+    if (mine && (v.x || v.y)) { leaveActivity(); mine = null; } // 动摇杆/按键即退出活动
+    if (mine) { // 位置由活动动画接管
+      const pose = actPose.get(me.id);
+      if (pose) {
+        me.x = pose.x; me.y = pose.y; me.dir = pose.dir; me.moving = pose.moving;
+        me.swing = pose.swing; me.actKind = pose.kind; me.actWait = !!pose.wait;
+        if (me.moving) me.walk += dt * 11;
+      }
+    } else {
+      me.swing = 0; me.actKind = null; me.actWait = false;
+      me.moving = !!(v.x || v.y);
+      if (me.moving) {
+        me.dir = Math.abs(v.x) > Math.abs(v.y) ? (v.x > 0 ? 'right' : 'left') : (v.y > 0 ? 'down' : 'up');
+        const nx = me.x + v.x * SPEED * dt, ny = me.y + v.y * SPEED * dt;
+        if (!M.hits(nx, me.y, 14)) me.x = nx;
+        if (!M.hits(me.x, ny, 14)) me.y = ny;
+        me.walk += dt * 11;
+      }
+      // 位置同步约5Hz，仅移动时发（活动中不发，服务端忽略）
+      if (wsOpen && now - lastSent > 200 &&
+          (Math.hypot(me.x - lastSentPos.x, me.y - lastSentPos.y) > 2 || me.moving !== lastSentPos.moving)) {
+        send({ type: 'pos', x: Math.round(me.x), y: Math.round(me.y), dir: me.dir, moving: me.moving });
+        lastSent = now; lastSentPos = { x: me.x, y: me.y, moving: me.moving };
+      }
     }
     $('btn-note').classList.toggle('hidden', !nearWall());
+    updateActivityUI(now);
   }
-  // 其他玩家插值平滑
+  // 其他玩家：活动中用动画姿态，否则插值平滑
   others.forEach(o => {
-    const dx = o.tx - o.x, dy = o.ty - o.y;
-    o.x += dx * Math.min(1, dt * 10); o.y += dy * Math.min(1, dt * 10);
+    const pose = actPose.get(o.id);
+    if (pose) {
+      o.x = pose.x; o.y = pose.y; o.tx = pose.x; o.ty = pose.y;
+      o.dir = pose.dir; o.moving = pose.moving;
+      o.swing = pose.swing; o.actKind = pose.kind; o.actWait = !!pose.wait;
+    } else {
+      o.swing = 0; o.actKind = null; o.actWait = false;
+      const dx = o.tx - o.x, dy = o.ty - o.y;
+      o.x += dx * Math.min(1, dt * 10); o.y += dy * Math.min(1, dt * 10);
+    }
     if (o.moving) o.walk = (o.walk || 0) + dt * 11;
   });
   // 镜头跟随
@@ -652,6 +1021,7 @@ function frame(now) {
     .map(p => ({ y: p.y, p })).concat([{ y: M.STATUE.baseY, statue: true }])
     .sort((a, b) => a.y - b.y);
   sorted.forEach(it => it.statue ? drawStatue(ctx) : drawPlayer(ctx, it.p, it.p === me));
+  actBalls.forEach(b => drawBall(ctx, b));
   if (entered) drawMinimap();
 }
 requestAnimationFrame(frame);

@@ -21,7 +21,7 @@
     { id:'teach-dorm-link', label:'', x:180, y:918, w:1070, h:142, floors:4, roof:'#b85c43', facade:'#f6ead2',
       labels:[{text:'教学楼', fx:0.24},{text:'宿舍楼', fx:0.74}] },
     // 中部东段老师宿舍
-    { id:'teacher-mid', label:'老师宿舍', x:1450, y:918, w:600, h:122, floors:3, roof:'#3f5f9e', facade:'#f3e6cf' },
+    { id:'teacher-mid', label:'老师宿舍', x:1450, y:918, w:600, h:122, floors:3, roof:'#3f5f9e', facade:'#f0d9a0' },
     // 南区西北：食堂（红顶）+ 超市
     { id:'canteen', label:'食堂', x:180, y:1360, w:470, h:400, floors:2, roof:'#c0452f', facade:'#f7e8d4' },
     { id:'market', label:'超市', x:700, y:1288, w:290, h:132, floors:1, roof:'#1f8a80', facade:'#f3e6cf' },
@@ -54,14 +54,65 @@
   var STATUE = { cx:950, baseY:1706, w:104, h:44 };
   STATUE.x = STATUE.cx - STATUE.w / 2; STATUE.y = STATUE.baseY - STATUE.h;
 
-  // 大门石柱 + 雕像基座碰撞（小矩形，玩家可绕行）
+  var TRACK = { cx:1020, cy:540, rx:800, ry:330 };       // 操场椭圆
+  var COURTS = { x:1760, y:300, w:380, h:500 };           // 东侧篮球场区
+
+  /* ---------- 互动运动区 ----------
+     乒乓球桌：中部老师宿舍（teacher-mid）北侧空地，12 张浅灰石质球台两排；
+     桌区与宿舍之间有一条与宿舍等长的绿化带（x1450-2050），留两条小路缺口，
+     东西两侧也可进出。篮球场按绘制的 3 块划分；羽毛球在操场草坪中央。 */
+  var TT_TABLES = [];
+  (function () {
+    var cols = [1528, 1634, 1740, 1846, 1952, 2058], rows = [824, 858];
+    rows.forEach(function (cy, r) {
+      cols.forEach(function (cx, c) {
+        TT_TABLES.push({ id: 'tt-' + (r * 6 + c + 1), kind: 'tt',
+          x: cx - 36, y: cy - 15, w: 72, h: 30, cx: cx, cy: cy });
+      });
+    });
+  })();
+  // 绿化带（灌木绿篱）：碰撞分段，缺口 x1680-1724、x1880-1924 为小路
+  var GREENBELT = { x: 1450, y: 888, w: 600, h: 28,
+    segments: [ { x:1450, y:888, w:230, h:28 },
+                { x:1724, y:888, w:156, h:28 },
+                { x:1924, y:888, w:126, h:28 } ] };
+  var BASKETBALL = [];
+  for (var bi = 0; bi < 3; bi++) {
+    var by = COURTS.y + bi * (COURTS.h / 3);
+    BASKETBALL.push({ id: 'bb-' + (bi + 1), kind: 'bb',
+      x: COURTS.x, y: by, w: COURTS.w, h: COURTS.h / 3,
+      cx: COURTS.x + COURTS.w / 2, cy: by + COURTS.h / 6 - 4,
+      hoops: [ { x: COURTS.x + 44, y: by + COURTS.h / 6 - 4 },
+               { x: COURTS.x + COURTS.w - 44, y: by + COURTS.h / 6 - 4 } ] });
+  }
+  var BADMINTON = { id: 'bd-1', kind: 'bd', cx: TRACK.cx, cy: TRACK.cy,
+    x: TRACK.cx - 260, y: TRACK.cy - 150, w: 520, h: 300 };
+  var ZONES = TT_TABLES.concat(BASKETBALL, [BADMINTON]);
+  function zoneById(id) {
+    for (var i = 0; i < ZONES.length; i++) if (ZONES[i].id === id) return ZONES[i];
+    return null;
+  }
+  // 玩家是否在某活动区的可加入范围内（服务端校验与前端按钮共用）
+  function nearZone(z, x, y) {
+    if (!z) return false;
+    if (z.kind === 'tt') return Math.hypot(x - z.cx, y - z.cy) <= 135;
+    if (z.kind === 'bb') return x >= z.x - 6 && x <= z.x + z.w + 6 &&
+                                y >= z.y - 6 && y <= z.y + z.h + 6;
+    return x >= z.x && x <= z.x + z.w && y >= z.y && y <= z.y + z.h; // bd 草坪区
+  }
+  // 活动站位（加入时服务端落点 / 等待站位）：slot 0 左端、1 右端
+  function zoneSpot(z, slot) {
+    if (z.kind === 'tt') return { x: z.cx + (slot === 0 ? -54 : 54), y: z.cy + 8 };
+    if (z.kind === 'bd') return { x: z.cx + (slot === 0 ? -150 : 150), y: z.cy };
+    return { x: z.cx + ((slot % 5) - 2) * 56, y: z.cy + (slot < 5 ? -34 : 40) };
+  }
+
+  // 大门石柱 + 雕像基座 + 乒乓球台 + 绿化带碰撞（小矩形，玩家可绕行）
   var EXTRA_COLLIDERS = [
     { x:1078, y:2928, w:44, h:56 }, // 门柱
     { x:STATUE.x, y:STATUE.y, w:STATUE.w, h:STATUE.h } // 陶行知雕像基座
-  ];
-
-  var TRACK = { cx:1020, cy:540, rx:800, ry:330 };       // 操场椭圆
-  var COURTS = { x:1760, y:300, w:380, h:500 };           // 东侧篮球场区
+  ].concat(TT_TABLES.map(function (t) { return { x:t.x, y:t.y, w:t.w, h:t.h }; }))
+   .concat(GREENBELT.segments);
 
   function colliders() {
     return BUILDINGS.map(function (b) { return { x:b.x, y:b.y, w:b.w, h:b.h }; })
@@ -82,5 +133,8 @@
     return false;
   }
   return { WORLD:WORLD, SPAWN:SPAWN, WALL:WALL, BUILDINGS:BUILDINGS, STATUE:STATUE,
-           TRACK:TRACK, COURTS:COURTS, colliders:colliders, hits:hits };
+           TRACK:TRACK, COURTS:COURTS, TT_TABLES:TT_TABLES, GREENBELT:GREENBELT,
+           BASKETBALL:BASKETBALL, BADMINTON:BADMINTON, ZONES:ZONES,
+           zoneById:zoneById, nearZone:nearZone, zoneSpot:zoneSpot,
+           colliders:colliders, hits:hits };
 });
