@@ -86,10 +86,11 @@
   var STATUE = { cx: px(950), baseY: px(1706), w: 104, h: 44 };
   STATUE.x = STATUE.cx - STATUE.w / 2; STATUE.y = STATUE.baseY - STATUE.h;
 
-  // 高考倒计时牌：长楼教学楼南边、食堂东边草坪（用户站位约 x1100,y2100，
-  // 超市南边空地，不挡路）；红色圆盘雕塑造型，cx 中心、baseY 底座底边，
-  // 底座占地即碰撞；radius 内可点开看大图（前端按真实日期算到下一次高考）
-  var GAOKAO_SIGN = { cx: 1100, baseY: 2180, w: 176, h: 38, radius: 210 };
+  // 高考倒计时牌：长楼教学楼南边、北道栅栏北侧走廊（用户站位：教学楼门
+  // 东南一带，厕所西侧空地）；底座 x722-898,y1617-1655，南侧留34px可绕行、
+  // 北侧走廊宽敞，不挡教学楼/宿舍楼门；红色圆盘雕塑造型，cx 中心、
+  // baseY 底座底边，底座占地即碰撞；radius 内可点开看大图（按真实日期算）
+  var GAOKAO_SIGN = { cx: 810, baseY: 1655, w: 176, h: 38, radius: 210 };
   GAOKAO_SIGN.x = GAOKAO_SIGN.cx - GAOKAO_SIGN.w / 2;
   GAOKAO_SIGN.y = GAOKAO_SIGN.baseY - GAOKAO_SIGN.h;
 

@@ -11,7 +11,7 @@ const FENCE_SEGMENTS = [
   { x: 70, y: 1689, w: 1411, h: 14 },
   { x: 70, y: 1879, w: 1411, h: 14 },
   { x: 1474, y: 1689, w: 14, h: 204 },
-  { x: 1012, y: 2142, w: 176, h: 38 } // 高考倒计时牌底座（map-data GAOKAO_SIGN 同步）
+  { x: 722, y: 1617, w: 176, h: 38 } // 高考倒计时牌底座（map-data GAOKAO_SIGN 同步，长楼南侧走廊）
 ];
 const fenceHits = (x, y, r) => FENCE_SEGMENTS.some(c => {
   const nx = Math.max(c.x, Math.min(x, c.x + c.w));
