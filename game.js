@@ -616,5 +616,19 @@ requestAnimationFrame(frame);
   };
   el.addEventListener('click', dismiss);
   const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  setTimeout(dismiss, reduced ? 250 : 3050);
+  if (reduced) { setTimeout(dismiss, 250); return; }
+  // 第一幕水印动画约3.05秒，第二幕反诈海报约2.8秒（跳过按钮带倒计时）
+  const skipBtn = $('splash-skip');
+  setTimeout(() => {
+    if (gone) return;
+    el.classList.add('act2');
+    let left = 3;
+    if (skipBtn) skipBtn.textContent = '跳过 ' + left;
+    const tick = setInterval(() => {
+      left -= 1;
+      if (gone || left <= 0) { clearInterval(tick); return; }
+      if (skipBtn) skipBtn.textContent = '跳过 ' + left;
+    }, 1000);
+  }, 3050);
+  setTimeout(dismiss, 3050 + 2800);
 })();
