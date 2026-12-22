@@ -5,7 +5,4 @@ pages_build_output_dir = "."
 [[durable_objects.bindings]]
 name = "CAMPUS_ROOM"
 class_name = "CampusRoom"
-
-[[migrations]]
-tag = "v1"
-new_sqlite_classes = ["CampusRoom"]
+script_name = "shen-zhou-campus-room"
