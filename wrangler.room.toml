@@ -1,0 +1,12 @@
+name = "shen-zhou-campus-room"
+main = "_worker.js"
+compatibility_date = "2025-01-01"
+workers_dev = false
+
+[[durable_objects.bindings]]
+name = "CAMPUS_ROOM"
+class_name = "CampusRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["CampusRoom"]
