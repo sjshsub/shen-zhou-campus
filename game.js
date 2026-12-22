@@ -104,7 +104,7 @@ const me = { id: null, secret: sessionStorage.getItem('campus_secret') || '',
 const others = new Map(); // id -> {.., tx, ty 目标位置用于插值}
 let notes = [], onlineCount = 0, entered = false;
 let phoneBusy = {};                          // phoneId -> playerId（电话占用，全员同步）
-let graffitiStrokes = { east: [], west: [] }; // 两面涂鸦墙笔画（持久化，welcome 下发）
+let graffitiStrokes = { east: [], west: [] }; // 两面涂鸦墙笔画（持久化，welcome 下发；厕所旁电话无涂鸦）
 const SPEED = 246; // px/s，地图放大1.45倍后略调快（原205 x1.2），免得走太慢
 
 /* ---------- 输入：键盘 + 摇杆 ---------- */
@@ -737,40 +737,68 @@ function applyGraffitiStroke(wallId, st) { // 收到/画完一笔：存数据 + 
    黑听筒、按键、小屏幕、线绳，墙上满是铅笔划痕） */
 function drawPhoneWall(g, w) {
   g.fillStyle = 'rgba(0,0,0,.22)'; g.fillRect(w.x + 6, w.y + 8, w.w, w.h);
-  g.fillStyle = '#ddd3b8'; g.fillRect(w.x - 8, w.y + w.h, w.w + 16, 14); // 墙前地面
+  if (!w.vertical) { g.fillStyle = '#ddd3b8'; g.fillRect(w.x - 8, w.y + w.h, w.w + 16, 14); } // 墙前地面
   g.fillStyle = '#f2efe6'; g.fillRect(w.x, w.y, w.w, w.h);               // 白墙面
   g.fillStyle = '#e3ded0'; g.fillRect(w.x, w.y + w.h - 10, w.w, 10);     // 墙脚
   g.fillStyle = '#c9c2ae'; g.fillRect(w.x - 4, w.y - 8, w.w + 8, 12);    // 墙顶压边
   g.strokeStyle = 'rgba(150,145,130,.7)'; g.lineWidth = 2;
   g.strokeRect(w.x + 2, w.y + 2, w.w - 4, w.h - 4);
   // 铅笔涂鸦划痕底纹（确定性伪随机，两面墙纹路不同）
-  let seed = w.id === 'east' ? 777 : 333;
+  let seed = w.id === 'east' ? 777 : w.id === 'wc' ? 555 : 333;
   const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
   g.strokeStyle = 'rgba(105,105,105,.35)'; g.lineWidth = 1.4;
   for (let i = 0; i < 46; i++) {
-    const sx = w.x + 8 + rnd() * (w.w - 16), sy = w.y + 58 + rnd() * (w.h - 66);
+    const sx = w.x + 8 + rnd() * Math.max(4, w.w - 16),
+          sy = w.y + (w.vertical ? 8 : 58) + rnd() * Math.max(4, w.h - (w.vertical ? 16 : 66));
     g.beginPath(); g.moveTo(sx, sy);
     g.quadraticCurveTo(sx + (rnd() - .5) * 90, sy + (rnd() - .5) * 26,
                        sx + (rnd() - .5) * 130, sy + (rnd() - .5) * 34);
     g.stroke();
   }
-  // 涂鸦区：玩家笔画纹理
-  const gr = w.graffiti;
-  g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(gr.x, gr.y, gr.w, gr.h);
-  g.drawImage(graffitiTexture(w.id), gr.x, gr.y, gr.w, gr.h);
-  g.strokeStyle = 'rgba(150,145,130,.8)'; g.lineWidth = 2;
-  g.strokeRect(gr.x, gr.y, gr.w, gr.h);
-  g.fillStyle = 'rgba(90,80,60,.85)';
-  g.font = 'bold 13px "PingFang SC","Microsoft YaHei",sans-serif';
-  g.textAlign = 'right'; g.textBaseline = 'middle';
-  g.fillText('✏️涂鸦墙', gr.x + gr.w - 4, gr.y + 11);
-  // 顶部小牌
-  g.fillStyle = '#b03a2a'; roundRect(g, w.cx - 52, w.y - 26, 104, 24, 6); g.fill();
-  g.fillStyle = '#fff'; g.font = 'bold 15px "PingFang SC","Microsoft YaHei",sans-serif';
-  g.textAlign = 'center'; g.fillText('☎ 校园电话', w.cx, w.y - 13);
+  // 涂鸦区：玩家笔画纹理（厕所旁竖排电话无涂鸦区）
+  if (w.graffiti) {
+    const gr = w.graffiti;
+    g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(gr.x, gr.y, gr.w, gr.h);
+    g.drawImage(graffitiTexture(w.id), gr.x, gr.y, gr.w, gr.h);
+    g.strokeStyle = 'rgba(150,145,130,.8)'; g.lineWidth = 2;
+    g.strokeRect(gr.x, gr.y, gr.w, gr.h);
+    g.fillStyle = 'rgba(90,80,60,.85)';
+    g.font = 'bold 13px "PingFang SC","Microsoft YaHei",sans-serif';
+    g.textAlign = 'right'; g.textBaseline = 'middle';
+    g.fillText('✏️涂鸦墙', gr.x + gr.w - 4, gr.y + 11);
+  }
+  // 顶部小牌（竖排小电话亭牌子小一号，贴在亭顶）
+  const signW = w.vertical ? 64 : 104;
+  g.fillStyle = '#b03a2a'; roundRect(g, w.cx - signW / 2, w.y - 26, signW, 24, 6); g.fill();
+  g.fillStyle = '#fff';
+  g.font = 'bold ' + (w.vertical ? 12 : 15) + 'px "PingFang SC","Microsoft YaHei",sans-serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('☎ 校园电话', w.cx, w.y - 13);
+  // 遮雨棚（厕所旁竖排）：头顶一层很小的斜棚，向西探出罩住电话列
+  if (w.canopy) {
+    g.fillStyle = 'rgba(0,0,0,.18)';
+    g.beginPath(); g.moveTo(w.x - 20, w.y + 6); g.lineTo(w.x + w.w + 4, w.y - 4);
+    g.lineTo(w.x + w.w + 4, w.y + 4); g.lineTo(w.x - 20, w.y + 14); g.closePath(); g.fill();
+    g.fillStyle = '#2e7d6b';
+    g.beginPath(); g.moveTo(w.x - 22, w.y + 2); g.lineTo(w.x + w.w + 4, w.y - 8);
+    g.lineTo(w.x + w.w + 4, w.y); g.lineTo(w.x - 22, w.y + 10); g.closePath(); g.fill();
+    g.fillStyle = '#256857'; g.fillRect(w.x - 22, w.y + 8, w.w + 26, 4); // 棚沿
+    g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 1.4;
+    for (let i = 1; i < 5; i++) { // 棚面分缝
+      const t = i / 5;
+      g.beginPath();
+      g.moveTo(w.x - 22 + (w.w + 26) * t, w.y + 2 - 10 * t);
+      g.lineTo(w.x - 22 + (w.w + 26) * t, w.y + 10 - 10 * t);
+      g.stroke();
+    }
+    // 西侧小檐：沿电话列向西探出一窄条，雨天罩住打电话的人
+    g.fillStyle = 'rgba(46,125,107,.85)'; g.fillRect(w.x - 14, w.y + 10, 14, w.h - 10);
+    g.fillStyle = 'rgba(37,104,87,.9)'; g.fillRect(w.x - 14, w.y + 10, 3, w.h - 10);
+  }
   // 5 台黄色墙式电话机
   w.phones.forEach(ph => {
     const busy = !!phoneBusy[ph.id];
+    if (w.vertical) { g.save(); g.translate(ph.cx, ph.cy); g.scale(.68, .68); g.translate(-ph.cx, -ph.cy); }
     const bx = ph.cx - 17, by = ph.cy - 24;
     g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(bx + 3, by + 4, 34, 46);
     g.fillStyle = '#f5a623'; roundRect(g, bx, by, 34, 46, 7); g.fill();       // 黄机身
@@ -792,6 +820,7 @@ function drawPhoneWall(g, w) {
       g.fillStyle = Math.floor(Date.now() / 500) % 2 ? '#2ecc71' : '#27ae60';
       g.beginPath(); g.arc(bx + 30, by + 4, 3.4, 0, 7); g.fill();
     }
+    if (w.vertical) g.restore();
   });
 }
 function drawStatue(g) {
@@ -4406,8 +4435,9 @@ $('photo-modal').addEventListener('click', e => {
 });
 
 /* ---------- 校园墙式电话 + 涂鸦墙 ----------
-   两处电话墙（西南/东南教学楼旁）各 5 台黄色墙式电话机，每台独立占用；
-   墙下半部涂鸦区可划，笔画实时广播 + 持久化，别人走近在墙面上能看见。 */
+   三处电话（西南/东南教学楼旁贴墙电话墙 + 栅栏厕所西侧竖排小电话亭）
+   各 5 台黄色墙式电话机，每台独立占用；两面电话墙下半部涂鸦区可划，
+   笔画实时广播 + 持久化，别人走近在墙面上能看见（厕所旁无涂鸦）。 */
 let myPhone = null, phoneWallCur = null, graffitiWallCur = null;
 let dialed = '', callState = 'idle', callWho = '', callLines = [], callIdx = 0;
 let callTimers = [];
@@ -4436,7 +4466,7 @@ function updatePhoneUI(now) {
   const w = nearestPhoneWall();
   const show = !!w && !myActivity();
   $('btn-phone').classList.toggle('hidden', !show);
-  $('btn-graffiti').classList.toggle('hidden', !show);
+  $('btn-graffiti').classList.toggle('hidden', !(show && w.graffiti));
   if (show) {
     const free = w.phones.filter(ph => !phoneBusy[ph.id]).length;
     $('btn-phone').textContent = free ? '☎️ 打电话' : '☎️ 电话全占线';

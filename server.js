@@ -1061,7 +1061,7 @@ wss.on('connection', ws => {
       // 涂鸦一笔：须站在对应涂鸦墙边，笔画限长限频，实时广播+持久化
       const reject = reason => send({ type: 'graffiti_rejected', reason });
       const wall = M.phoneWallById(String(m.wall || ''));
-      if (!wall) return reject('没有这面涂鸦墙');
+      if (!wall || !wall.graffiti) return reject('没有这面涂鸦墙');
       if (me.scene !== 'outdoor') return reject('涂鸦墙在室外，先出去再划');
       if (!M.nearPhoneWall(wall, me.x, me.y))
         return reject('要站在涂鸦墙边才能划');

@@ -16,7 +16,10 @@ const FENCE_SEGMENTS = [
   { x: 1410, y: 4258, w: 70, h: 40 }, // 大门左柱（map-data EXTRA_COLLIDERS 同步）
   { x: 1710, y: 4258, w: 70, h: 40 }, // 大门右柱
   { x: 1362, y: 4228, w: 44, h: 58 }, // 左侧门内保安岗亭
-  { x: 1394, y: 1000, w: 170, h: 48 } // 操场升旗台台座（map-data TRACK_FLAG 同步，足球场南线与跑道之间）
+  { x: 1394, y: 1000, w: 170, h: 48 }, // 操场升旗台台座（map-data TRACK_FLAG 同步，足球场南线与跑道之间）
+  { x: 81, y: 3378, w: 252, h: 148 }, // 西电话墙（贴西墙，map-data PHONE_WALLS 同步）
+  { x: 2857, y: 3378, w: 252, h: 148 }, // 东电话墙（贴东墙）
+  { x: 862, y: 1508, w: 38, h: 152 } // 厕所西侧竖排电话亭（贴厕所西墙）
 ];
 const fenceHits = (x, y, r) => FENCE_SEGMENTS.some(c => {
   const nx = Math.max(c.x, Math.min(x, c.x + c.w));
@@ -38,13 +41,17 @@ const CHECKIN_TITLE = '校园打卡达人';
 const AUTHOR_NPC = { x:1496, y:4038, radius:175,
   replies:['你好呀！欢迎回学校 🏫','嘿嘿，被你发现啦 ⭐','玩得开心！记得去留言墙打卡',
            '抖音 Xcheng1312 等你哦','有啥想加的，去留言墙告诉我','长江中学，崇德笃学！'] };
-/* 校园墙式电话 + 涂鸦墙 x2（与 public/map-data.js PHONE_WALLS 同步快照）：
-   西墙西南教学楼西侧，东墙东南教学楼东侧（书店北边），各 5 台黄色墙式电话 */
+/* 校园墙式电话 x3 + 涂鸦墙 x2（与 public/map-data.js PHONE_WALLS 同步快照）：
+   西处贴西墙（左缘 x=81）、东处贴东墙（右缘 x=3109），各 5 台黄色墙式电话；
+   第三处栅栏厕所西侧靠墙竖排小电话亭（东缘 x=900 贴厕所西墙，带小遮雨棚，
+   无涂鸦区），5 台自北向南一列 */
 const PHONE_WALLS = [
-  { id:'west', label:'西南教学楼电话墙', x:86, y:3378, w:252, h:148, cx:212, cy:3452,
-    phones:[116,164,212,260,308].map((cx,i)=>({ id:'west-'+(i+1), wall:'west', n:i+1, cx, cy:3420 })) },
-  { id:'east', label:'东南教学楼电话墙', x:2840, y:3378, w:252, h:148, cx:2966, cy:3452,
-    phones:[2870,2918,2966,3014,3062].map((cx,i)=>({ id:'east-'+(i+1), wall:'east', n:i+1, cx, cy:3420 })) }
+  { id:'west', label:'西南教学楼电话墙', x:81, y:3378, w:252, h:148, cx:207, cy:3452, graffiti:true,
+    phones:[111,159,207,255,303].map((cx,i)=>({ id:'west-'+(i+1), wall:'west', n:i+1, cx, cy:3420 })) },
+  { id:'east', label:'东南教学楼电话墙', x:2857, y:3378, w:252, h:148, cx:2983, cy:3452, graffiti:true,
+    phones:[2887,2935,2983,3031,3079].map((cx,i)=>({ id:'east-'+(i+1), wall:'east', n:i+1, cx, cy:3420 })) },
+  { id:'wc', label:'厕所旁电话', x:862, y:1508, w:38, h:152, cx:881, cy:1584, graffiti:false,
+    phones:[1530,1560,1590,1620,1650].map((cy,i)=>({ id:'wc-'+(i+1), wall:'wc', n:i+1, cx:881, cy })) }
 ];
 const phoneWallById = id => PHONE_WALLS.find(w => w.id === id) || null;
 const phoneById = id => { for (const w of PHONE_WALLS) {
@@ -828,7 +835,7 @@ export class CampusRoom {
         // 涂鸦一笔：须站在对应涂鸦墙边，限长限频，广播+持久化
         const reject = reason => send({ type: 'graffiti_rejected', reason });
         const wall = phoneWallById(String(m.wall || ''));
-        if (!wall) return reject('没有这面涂鸦墙');
+        if (!wall || !wall.graffiti) return reject('没有这面涂鸦墙');
         if (me.scene !== 'outdoor') return reject('涂鸦墙在室外，先出去再划');
         if (!nearPhoneWall(wall, me.x, me.y)) return reject('要站在涂鸦墙边才能划');
         if (Date.now() - me.lastGraffitiAt < 90) return reject('划慢一点');
