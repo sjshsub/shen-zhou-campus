@@ -253,26 +253,36 @@ function dormWindowLit(b, r, c, teacher) {
 // 夜里亮着的窗户先记下来，等夜色罩层画完再在罩层之上重画一遍高亮灯光，
 // 不然 rgba(10,18,55,.44) 的夜色罩 + 暗角 + 阴天灰调会把亮窗压成灰蓝，看着像没开灯。
 let litGlowQueue = [];
+let litBaseY = 0;          // 当前绘制建筑的南缘（基底）y，亮窗入队时记录
+let glowOccluders = [];    // 前景人物/设施包围盒：亮窗重画不能盖住它们（否则像穿模）
+function glowBlocked(q, pad) {
+  return glowOccluders.some(o => o.frontY > q.baseY &&
+    q.x - pad < o.x + o.w && q.x + q.w + pad > o.x &&
+    q.y - pad < o.y + o.h && q.y + q.h + pad > o.y);
+}
 function drawLitGlow(g) { // 世界坐标，在 drawWeatherOverlay 之后调用
   if (!litGlowQueue.length) return;
   g.save();
   g.globalCompositeOperation = 'lighter';           // 灯光是加亮，不是盖色
   for (const q of litGlowQueue) {
+    if (glowBlocked(q, 10)) continue; // 光晕不盖前景人物
     const white = q.lit === 'white';
-    const cx = q.x + q.w / 2, cy = q.y + q.h / 2, R = Math.max(q.w, q.h) * 1.9;
+    const cx = q.x + q.w / 2, cy = q.y + q.h / 2, R = Math.max(q.w, q.h) * 1.15;
     const grad = g.createRadialGradient(cx, cy, 2, cx, cy, R);   // 光晕
-    grad.addColorStop(0, white ? 'rgba(190,220,255,.55)' : 'rgba(255,176,72,.60)');
-    grad.addColorStop(.45, white ? 'rgba(160,200,255,.22)' : 'rgba(255,160,60,.26)');
+    grad.addColorStop(0, white ? 'rgba(220,225,210,.16)' : 'rgba(255,190,100,.18)');
+    grad.addColorStop(.45, white ? 'rgba(220,225,210,.06)' : 'rgba(255,180,90,.07)');
     grad.addColorStop(1, 'rgba(255,180,80,0)');
     g.fillStyle = grad; g.beginPath(); g.arc(cx, cy, R, 0, 7); g.fill();
   }
   g.globalCompositeOperation = 'source-over';
   for (const q of litGlowQueue) {                   // 窗格本体：罩层之上满亮度
+    if (glowBlocked(q, 3)) continue; // 被前景人物/设施挡住的窗不重画，人物在楼前
     const white = q.lit === 'white';
-    g.fillStyle = white ? '#f4faff' : '#ffd27a'; g.fillRect(q.x, q.y, q.w, q.h);
-    g.fillStyle = white ? '#ffffff' : '#fff0c0'; g.fillRect(q.x, q.y, q.w, q.h * .45);
-    g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(q.x + 2, q.y + 2, q.w * .3, q.h - 4);
-    g.strokeStyle = white ? 'rgba(210,230,255,.95)' : 'rgba(255,224,170,.95)'; g.lineWidth = 2;
+    g.fillStyle = white ? '#e9e4d2' : '#e6c384'; g.fillRect(q.x, q.y, q.w, q.h);
+    g.fillStyle = white ? '#f4eedb' : '#f0d5a0'; g.fillRect(q.x, q.y, q.w, q.h * .45);
+    g.fillStyle = 'rgba(255,252,240,.18)'; g.fillRect(q.x + 2, q.y + 2, q.w * .3, q.h - 4);
+    g.strokeStyle = white ? 'rgba(150,145,125,.75)' : 'rgba(165,130,80,.75)'; g.lineWidth = 2;
+    g.strokeRect(q.x - 1, q.y - 1, q.w + 2, q.h + 2); // 窗框轮廓保持清晰
     g.beginPath(); g.moveTo(q.x + q.w / 2, q.y); g.lineTo(q.x + q.w / 2, q.y + q.h);
     g.moveTo(q.x, q.y + q.h / 2); g.lineTo(q.x + q.w, q.y + q.h / 2); g.stroke();
   }
@@ -280,17 +290,17 @@ function drawLitGlow(g) { // 世界坐标，在 drawWeatherOverlay 之后调用
 }
 function drawWindow(g, x, y, w, h, lit, seed) { // 白框+玻璃渐变+反光斜纹+十字窗棂+窗台
   if (lit) {
-    litGlowQueue.push({ x, y, w, h, lit });          // 罩层后重画（见 drawLitGlow）
-    g.fillStyle = lit === 'white' ? 'rgba(205,228,255,.34)' : 'rgba(255,190,92,.38)';
+    litGlowQueue.push({ x, y, w, h, lit, baseY: litBaseY });          // 罩层后重画（见 drawLitGlow）
+    g.fillStyle = lit === 'white' ? 'rgba(225,222,200,.14)' : 'rgba(255,195,105,.16)';
     g.fillRect(x - 6, y - 6, w + 12, h + 12);
   }
   g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(x - 1, y + h, w + 2, 3);      // 窗台影
   g.fillStyle = '#f4f1e6'; g.fillRect(x - 2, y - 2, w + 4, h + 4);          // 白窗框
   if (lit) {
     const white = lit === 'white';
-    g.fillStyle = white ? '#f4faff' : '#ffd27a'; g.fillRect(x, y, w, h);   // 平色保性能，窗户数量多
-    g.fillStyle = white ? '#ffffff' : '#fff0c0'; g.fillRect(x, y, w, h * .42);
-    g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(x + 2, y + 2, w * .34, h - 4);
+    g.fillStyle = white ? '#e9e4d2' : '#e6c384'; g.fillRect(x, y, w, h);   // 柔和暖白/暖黄，平色保性能
+    g.fillStyle = white ? '#f4eedb' : '#f0d5a0'; g.fillRect(x, y, w, h * .42);
+    g.fillStyle = 'rgba(255,252,240,.16)'; g.fillRect(x + 2, y + 2, w * .34, h - 4);
   } else {
     g.fillStyle = '#40688c'; g.fillRect(x, y, w, h);   // 玻璃蓝（平色+反光，保性能）
     g.fillStyle = '#5d87a8'; g.fillRect(x, y, w, h * .4);
@@ -315,6 +325,7 @@ function drawAC(g, x, y) { // 外墙空调外机：机身+风扇圆+格栅+支�
 }
 
 function drawBuilding(g, b) {
+  litBaseY = b.y + b.h;
   if (b.special === 'main') return drawMain(g, b);
   if (b.special === 'stone') return drawStone(g, b);
   if (b.special === 'flagstage') return drawFlagStage(g, b);
@@ -373,7 +384,7 @@ function drawBuilding(g, b) {
     spillByCol.forEach((strength, c) => {
       if (!strength) return;
       const cx = b.x + (c + .5) * b.w / cols, cy = b.y + b.h + 17;
-      g.fillStyle = `rgba(255,178,84,${.20 * strength})`;
+      g.fillStyle = `rgba(255,178,84,${.10 * strength})`;
       g.beginPath(); g.ellipse(cx, cy, 42, 15, 0, 0, 7); g.fill();
       g.fillStyle = `rgba(255,205,118,${.26 * strength})`;
       g.beginPath(); g.ellipse(cx, cy - 2, 27, 9, 0, 0, 7); g.fill();
@@ -2059,8 +2070,9 @@ function drawInterior(g, L, players, now) {
     }
   });
 }
-function drawEntranceDoors(g) {
+function drawEntranceDoors(g, buildingId) {
   M.ENTRANCES.forEach(e => {
+    if (buildingId && e.building !== buildingId) return;
     const near = entered && me.scene === 'outdoor' &&
       Math.hypot(me.x - e.doorX, me.y - e.doorY) <= 120;
     if (e.side === 'south') { // 栅栏带外厕所朝南门：门板在南立面内侧，牌挂门旁
@@ -3540,26 +3552,42 @@ function frame(now) {
     litGlowQueue = []; // 本帧亮窗收集，夜色罩层之后重画
     drawGround(ctx, cam);
     drawFestival(ctx); // 节日彩旗横幅（非节日自动跳过）
-    const drawables = [...M.BUILDINGS].sort((a, b) => (a.y + a.h) - (b.y + b.h));
-    drawables.forEach(b => drawBuilding(ctx, b));
-    drawDongzhiCanteenBanner(ctx, now); // 冬至食堂横幅（非冬至自动跳过）
-    drawGate(ctx);
-    drawEntranceDoors(ctx);
-    // 人物与雕像按 y 排序：站在雕像北边的人会被雕像挡住，南边的人在雕像前
+    // 深度排序：建筑/大门/设施/人物统一按基底 y 排序——站在楼北边被楼挡住，
+    // 站在楼南边在楼前（头顶与立面重叠是透视，脚下影子在墙外），不再穿模
     const outOthers = [...others.values()].filter(o => !o.scene || o.scene === 'outdoor');
-    const sorted = [...outOthers, ...(entered ? [me] : [])]
-      .map(p => ({ y: p.y, p })).concat([{ y: M.STATUE.baseY, statue: true }])
+    const players = [...outOthers, ...(entered ? [me] : [])];
+    const sorted = M.BUILDINGS.map(b => ({ y: b.y + b.h, building: b }))
+      .concat([{ y: 4298, gate: true }])
+      .concat(players.map(p => ({ y: p.y, p })))
+      .concat([{ y: M.STATUE.baseY, statue: true }])
       .concat(M.PHONE_WALLS.map(w => ({ y: w.y + w.h, phoneWall: w })))
       .concat([{ y: M.AUTHOR_NPC.y, authorNpc: true }])
       .concat([{ y: M.GAOKAO_SIGN.baseY, gaokaoSign: true }])
       .concat([{ y: M.FRUIT_STALLS.y + M.FRUIT_STALLS.h, fruitStalls: true }])
       .sort((a, b) => a.y - b.y);
-    sorted.forEach(it => it.statue ? drawStatue(ctx)
-      : it.gaokaoSign ? drawGaokaoSign(ctx, now)
-      : it.fruitStalls ? drawFruitStalls(ctx, now)
-      : it.authorNpc ? drawAuthorNpc(ctx, now)
-      : it.phoneWall ? drawPhoneWall(ctx, it.phoneWall)
-      : drawPlayer(ctx, it.p, it.p === me));
+    sorted.forEach(it => {
+      if (it.building) {
+        drawBuilding(ctx, it.building);
+        if (it.building.id === 'canteen') drawDongzhiCanteenBanner(ctx, now);
+        drawEntranceDoors(ctx, it.building.id); // 门画在自家立面上，随楼排序
+      }
+      else if (it.gate) drawGate(ctx);
+      else if (it.statue) drawStatue(ctx);
+      else if (it.gaokaoSign) drawGaokaoSign(ctx, now);
+      else if (it.fruitStalls) drawFruitStalls(ctx, now);
+      else if (it.authorNpc) drawAuthorNpc(ctx, now);
+      else if (it.phoneWall) drawPhoneWall(ctx, it.phoneWall);
+      else drawPlayer(ctx, it.p, it.p === me);
+    });
+    // 亮窗重画的前景遮挡盒：人物（含名字牌/气泡）与楼前设施，frontY 为其基底
+    glowOccluders = players.map(p => ({ x: p.x - 92, y: p.y - 178, w: 184, h: 188, frontY: p.y }))
+      .concat([
+        { x: M.GAOKAO_SIGN.cx - 74, y: M.GAOKAO_SIGN.baseY - 178, w: 148, h: 178, frontY: M.GAOKAO_SIGN.baseY },
+        { x: M.STATUE.cx - 60, y: M.STATUE.baseY - 196, w: 120, h: 196, frontY: M.STATUE.baseY },
+        { x: M.FRUIT_STALLS.x, y: M.FRUIT_STALLS.y - 34, w: M.FRUIT_STALLS.w, h: M.FRUIT_STALLS.h + 34, frontY: M.FRUIT_STALLS.y + M.FRUIT_STALLS.h },
+        { x: M.AUTHOR_NPC.x - 80, y: M.AUTHOR_NPC.y - 156, w: 160, h: 164, frontY: M.AUTHOR_NPC.y }
+      ])
+      .concat(M.PHONE_WALLS.map(w => ({ x: w.x, y: w.y, w: w.w, h: w.h, frontY: w.y + w.h })));
     actBalls.forEach(b => drawBall(ctx, b));
     drawLamps(ctx, cam, curDark); // 夜晚路灯光晕
     if (entered) drawMinimap();
