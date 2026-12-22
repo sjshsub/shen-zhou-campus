@@ -250,17 +250,46 @@ function dormWindowLit(b, r, c, teacher) {
   x ^= x >>> 16; x = Math.imul(x, 2246822519); x ^= x >>> 13;
   return (x >>> 0) % 100 < (teacher ? 62 : 72);     // 老师宿舍稍稀疏，学生宿舍更热闹
 }
+// 夜里亮着的窗户先记下来，等夜色罩层画完再在罩层之上重画一遍高亮灯光，
+// 不然 rgba(10,18,55,.44) 的夜色罩 + 暗角 + 阴天灰调会把亮窗压成灰蓝，看着像没开灯。
+let litGlowQueue = [];
+function drawLitGlow(g) { // 世界坐标，在 drawWeatherOverlay 之后调用
+  if (!litGlowQueue.length) return;
+  g.save();
+  g.globalCompositeOperation = 'lighter';           // 灯光是加亮，不是盖色
+  for (const q of litGlowQueue) {
+    const white = q.lit === 'white';
+    const cx = q.x + q.w / 2, cy = q.y + q.h / 2, R = Math.max(q.w, q.h) * 1.9;
+    const grad = g.createRadialGradient(cx, cy, 2, cx, cy, R);   // 光晕
+    grad.addColorStop(0, white ? 'rgba(190,220,255,.55)' : 'rgba(255,176,72,.60)');
+    grad.addColorStop(.45, white ? 'rgba(160,200,255,.22)' : 'rgba(255,160,60,.26)');
+    grad.addColorStop(1, 'rgba(255,180,80,0)');
+    g.fillStyle = grad; g.beginPath(); g.arc(cx, cy, R, 0, 7); g.fill();
+  }
+  g.globalCompositeOperation = 'source-over';
+  for (const q of litGlowQueue) {                   // 窗格本体：罩层之上满亮度
+    const white = q.lit === 'white';
+    g.fillStyle = white ? '#f4faff' : '#ffd27a'; g.fillRect(q.x, q.y, q.w, q.h);
+    g.fillStyle = white ? '#ffffff' : '#fff0c0'; g.fillRect(q.x, q.y, q.w, q.h * .45);
+    g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(q.x + 2, q.y + 2, q.w * .3, q.h - 4);
+    g.strokeStyle = white ? 'rgba(210,230,255,.95)' : 'rgba(255,224,170,.95)'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(q.x + q.w / 2, q.y); g.lineTo(q.x + q.w / 2, q.y + q.h);
+    g.moveTo(q.x, q.y + q.h / 2); g.lineTo(q.x + q.w, q.y + q.h / 2); g.stroke();
+  }
+  g.restore();
+}
 function drawWindow(g, x, y, w, h, lit, seed) { // 白框+玻璃渐变+反光斜纹+十字窗棂+窗台
-  if (lit) {                                        // 窗外一圈柔光（教室白光 / 宿舍暖光）
-    g.fillStyle = lit === 'white' ? 'rgba(205,228,255,.20)' : 'rgba(255,190,92,.22)';
-    g.fillRect(x - 5, y - 5, w + 10, h + 10);
+  if (lit) {
+    litGlowQueue.push({ x, y, w, h, lit });          // 罩层后重画（见 drawLitGlow）
+    g.fillStyle = lit === 'white' ? 'rgba(205,228,255,.34)' : 'rgba(255,190,92,.38)';
+    g.fillRect(x - 6, y - 6, w + 12, h + 12);
   }
   g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(x - 1, y + h, w + 2, 3);      // 窗台影
   g.fillStyle = '#f4f1e6'; g.fillRect(x - 2, y - 2, w + 4, h + 4);          // 白窗框
   if (lit) {
     const white = lit === 'white';
-    g.fillStyle = white ? '#eaf3ff' : '#f9c86e'; g.fillRect(x, y, w, h);   // 平色保性能，窗户数量多
-    g.fillStyle = white ? '#ffffff' : '#ffe9b0'; g.fillRect(x, y, w, h * .42);
+    g.fillStyle = white ? '#f4faff' : '#ffd27a'; g.fillRect(x, y, w, h);   // 平色保性能，窗户数量多
+    g.fillStyle = white ? '#ffffff' : '#fff0c0'; g.fillRect(x, y, w, h * .42);
     g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(x + 2, y + 2, w * .34, h - 4);
   } else {
     g.fillStyle = '#40688c'; g.fillRect(x, y, w, h);   // 玻璃蓝（平色+反光，保性能）
@@ -344,9 +373,9 @@ function drawBuilding(g, b) {
     spillByCol.forEach((strength, c) => {
       if (!strength) return;
       const cx = b.x + (c + .5) * b.w / cols, cy = b.y + b.h + 17;
-      g.fillStyle = `rgba(255,178,84,${.10 * strength})`;
+      g.fillStyle = `rgba(255,178,84,${.20 * strength})`;
       g.beginPath(); g.ellipse(cx, cy, 42, 15, 0, 0, 7); g.fill();
-      g.fillStyle = `rgba(255,205,118,${.13 * strength})`;
+      g.fillStyle = `rgba(255,205,118,${.26 * strength})`;
       g.beginPath(); g.ellipse(cx, cy - 2, 27, 9, 0, 0, 7); g.fill();
     });
   }
@@ -3508,6 +3537,7 @@ function frame(now) {
     if (entered) inPlayers.push(me);
     drawInterior(ctx, layout, inPlayers, now);
   } else {
+    litGlowQueue = []; // 本帧亮窗收集，夜色罩层之后重画
     drawGround(ctx, cam);
     drawFestival(ctx); // 节日彩旗横幅（非节日自动跳过）
     const drawables = [...M.BUILDINGS].sort((a, b) => (a.y + a.h) - (b.y + b.h));
@@ -3535,6 +3565,7 @@ function frame(now) {
     if (entered) drawMinimap();
   }
   drawWeatherOverlay(ctx, now, dt, !!layout); // 夜色/暖橙/日月/雨雪雾（屏幕空间）
+  if (!layout) drawLitGlow(ctx); // 教室/宿舍灯光画在夜色罩层之上，夜里明显发亮
 }
 requestAnimationFrame(frame);
 
