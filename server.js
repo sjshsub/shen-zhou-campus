@@ -108,6 +108,15 @@ function broadcastScene(p) {
     x: Math.round(p.x), y: Math.round(p.y), dir: p.dir, moving: false,
     pose: p.pose || null, seat: p.seat || null });
 }
+/* 躺床和舍友说话：台词服务端轮换，只广播给同宿舍（同 scene）的人 */
+const DORM_TALK_LINES = ['今天作业写完了吗？','明天几点起床？','食堂的饭好吃吗？','你睡了吗？',
+  '周末回家吗？','借我一下充电器呗','明天跑操别迟到','这周谁值日来着？','熄灯了小点声','我有点想家了',
+  '明天早饭吃啥？','晚安，明天见'];
+function broadcastDormTalk(p, line, text) {
+  const s = JSON.stringify({ type: 'dorm_talk', id: p.id, scene: p.scene,
+    line, text, at: Date.now() });
+  players.forEach(o => { if (o.scene === p.scene && o.ws.readyState === 1) o.ws.send(s); });
+}
 
 /* ---------- 互动运动（乒乓球/篮球/羽毛球）服务端权威状态 ----------
    每区独立：tt/bd 需2人（1人等待，2人开打），动画由 seed+startedAt 确定性推算；
@@ -219,7 +228,7 @@ wss.on('connection', ws => {
         x: M.SPAWN.x + (Math.random() * 60 - 30), y: M.SPAWN.y,
         dir: 'up', moving: false, activity: null,
         scene: 'outdoor', pose: null, seat: null, returnX: 0, returnY: 0,
-        lastPosAt: Date.now(), lastChatAt: 0, lastNoteAt: 0 };
+        lastPosAt: Date.now(), lastChatAt: 0, lastNoteAt: 0, lastDormTalkAt: 0, dormTalkIdx: 0 };
       players.set(id, me); bySecret.set(secret, id);
       send({ type: 'welcome', id, secret, online: players.size, serverNow: Date.now(),
         players: [...players.values()].map(pub), notes: notesCache, chat: chatHistory,
@@ -294,6 +303,20 @@ wss.on('connection', ws => {
       me.moving = false; me.lastPosAt = Date.now();
       send({ type: 'seat_left', x: Math.round(me.x), y: Math.round(me.y) });
       broadcastScene(me);
+      return;
+    }
+    if (m.type === 'dorm_talk') {
+      const reject = reason => send({ type: 'dorm_talk_rejected', reason });
+      const ent = M.entranceById(me.scene);
+      if (!ent || (ent.type !== 'dorm' && ent.type !== 'dorm8'))
+        return reject('回宿舍躺下再和舍友说话吧');
+      if (me.pose !== 'lie' || !me.seat) return reject('先躺到床上再和舍友说话');
+      const now = Date.now();
+      if (now - (me.lastDormTalkAt || 0) < 1000) return reject('说慢一点，舍友还没听清');
+      me.lastDormTalkAt = now;
+      const line = (me.dormTalkIdx || 0) % DORM_TALK_LINES.length;
+      me.dormTalkIdx = line + 1;
+      broadcastDormTalk(me, line, DORM_TALK_LINES[line]);
       return;
     }
     if (m.type === 'activity_join') {

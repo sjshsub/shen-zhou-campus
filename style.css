@@ -218,6 +218,10 @@ input{font-family:inherit}
 #btn-seat{position:fixed;left:50%;bottom:118px;transform:translateX(-50%);z-index:6;
   background:#1e7a46;color:#fff;font-size:17px;font-weight:700;padding:12px 30px;
   border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.4);white-space:nowrap}
+#btn-dorm-talk{position:fixed;left:50%;bottom:182px;transform:translateX(-50%);z-index:6;
+  background:#7a4a9e;color:#fff;font-size:17px;font-weight:700;padding:12px 30px;
+  border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.4);white-space:nowrap}
+#btn-dorm-talk:active{transform:translateX(-50%) scale(.95)}
 #scene-label{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:5;
   background:rgba(10,25,45,.85);color:#fff;font-size:16px;font-weight:700;
   padding:9px 22px;border-radius:999px;pointer-events:none;white-space:nowrap}

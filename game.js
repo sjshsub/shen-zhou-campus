@@ -463,6 +463,9 @@ function drawLying(g, p, seat) {
   const layerH = bunk ? f.h / 2 : (f ? f.h : 84);
   const cy = f ? f.y + (bunk ? (upper ? f.h / 4 : f.h * 3 / 4) : f.h / 2) : p.y;
   const headX = bx + 30;                       // 枕头在床头（左侧）
+  const talkAge = p.talkAt ? Date.now() - p.talkAt : 1e9;
+  const talking = talkAge < 2600;              // 和舍友说话：头微抬、手挥动
+  const lift = talking ? Math.sin(Math.min(1, talkAge / 2600) * Math.PI) : 0;
   const bodyH = Math.min(34, layerH - 8);
   // 被子：盖住下半身，颜色与床品区分，带身体轮廓起伏
   const quiltX = bx + 74, quiltW = bw - 84;
@@ -484,25 +487,37 @@ function drawLying(g, p, seat) {
   g.fillStyle = '#1aa6b8'; g.fillRect(headX + 38, cy - bodyH / 2 + 2, 7, bodyH - 4);
   g.strokeStyle = 'rgba(35,44,74,.45)'; g.lineWidth = 2;
   roundRect(g, headX + 10, cy - bodyH / 2 + 2, 52, bodyH - 4, 10); g.stroke();
-  g.fillStyle = '#f2c79b';                                    // 手搭在被子上
-  g.beginPath(); g.arc(quiltX + 12, cy + 6, 6, 0, 7); g.fill();
-  // 头：枕在枕头上，头发按发型，闭眼
+  g.fillStyle = '#f2c79b';                                    // 手搭在被子上（说话时抬起挥一挥）
+  const handX = quiltX + 12 + lift * 16, handY = cy + 6 - lift * (16 + Math.sin(talkAge / 130) * 7);
+  if (talking) { g.strokeStyle = '#f2c79b'; g.lineWidth = 6; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(headX + 46, cy + 8); g.lineTo(handX, handY); g.stroke(); }
+  g.beginPath(); g.arc(handX, handY, 6, 0, 7); g.fill();
+  // 头：枕在枕头上，头发按发型，闭眼（说话时微抬头、睁眼）
+  const hy = cy - lift * 7;
   g.fillStyle = '#f6cf9f';
-  g.beginPath(); g.arc(headX, cy, 15, 0, 7); g.fill();
+  g.beginPath(); g.arc(headX, hy, 15, 0, 7); g.fill();
   const hc = (p.hair === 'm3' || p.hair === 'f3') ? '#4a3220' : '#26221f';
   g.fillStyle = hc;
-  g.beginPath(); g.arc(headX - 2, cy - 3, 14.5, Math.PI * .75, Math.PI * 1.95); g.fill();
-  g.fillRect(headX - 16, cy - 12, 9, 20);                     // 脑后头发
+  g.beginPath(); g.arc(headX - 2, hy - 3, 14.5, Math.PI * .75, Math.PI * 1.95); g.fill();
+  g.fillRect(headX - 16, hy - 12, 9, 20);                     // 脑后头发
   if (p.gender === 'female') {                                // 辫子垂在枕边
-    roundRect(g, headX - 18, cy + 4, 8, 24, 4); g.fill();
-    g.fillStyle = '#c0392b'; g.fillRect(headX - 18, cy + 24, 8, 4);
+    roundRect(g, headX - 18, hy + 4, 8, 24, 4); g.fill();
+    g.fillStyle = '#c0392b'; g.fillRect(headX - 18, hy + 24, 8, 4);
   }
-  g.strokeStyle = '#26303a'; g.lineWidth = 2.2;               // 闭眼 + 嘴
-  g.beginPath(); g.arc(headX + 6, cy - 2, 4, Math.PI * .15, Math.PI * .85); g.stroke();
-  g.beginPath(); g.arc(headX + 9, cy + 6, 3, Math.PI * .2, Math.PI * .8); g.stroke();
-  g.font = 'bold 16px "PingFang SC","Microsoft YaHei",sans-serif';
-  g.fillStyle = 'rgba(70,100,170,.95)'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText('Z z', headX + 20, cy - 30 - Math.sin(Date.now() / 600) * 3);
+  g.strokeStyle = '#26303a'; g.lineWidth = 2.2;               // 眼 + 嘴（说话时睁眼张嘴）
+  if (talking) {
+    g.fillStyle = '#26303a';
+    g.beginPath(); g.arc(headX + 6, hy - 2, 2.1, 0, 7); g.fill();
+    g.beginPath(); g.ellipse(headX + 10, hy + 6, 3, 2.2 + Math.abs(Math.sin(talkAge / 150)) * 2, 0, 0, 7); g.fill();
+  } else {
+    g.beginPath(); g.arc(headX + 6, hy - 2, 4, Math.PI * .15, Math.PI * .85); g.stroke();
+    g.beginPath(); g.arc(headX + 9, hy + 6, 3, Math.PI * .2, Math.PI * .8); g.stroke();
+  }
+  if (!talking) {                                             // 说话时不冒 Zz
+    g.font = 'bold 16px "PingFang SC","Microsoft YaHei",sans-serif';
+    g.fillStyle = 'rgba(70,100,170,.95)'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('Z z', headX + 20, cy - 30 - Math.sin(Date.now() / 600) * 3);
+  }
   return { y: cy - 66, x: bx + bw / 2 };                     // 名字牌在床上方居中
 }
 function drawPlayer(g, p, isMe) {
@@ -555,13 +570,18 @@ function drawPlayer(g, p, isMe) {
   roundRect(g, tagX - w / 2, tagY, w, 30, 8); g.fill();
   g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillText(tag, tagX, tagY + 16);
-  if (p.bubble && Date.now() - p.bubbleAt < 4200) {
+  if (p.bubble && Date.now() - p.bubbleAt < (p.bubbleDur || 4200)) {
     g.font = '17px "PingFang SC","Microsoft YaHei",sans-serif';
     const bw = Math.min(300, g.measureText(p.bubble).width + 22);
+    const bubX = lieTagY !== null ? lieTagY.x : p.x;          // 躺姿气泡在床上方名字牌之上
+    const bubY = lieTagY !== null ? tagY - 44 : p.y - 128;
     g.fillStyle = 'rgba(255,255,255,.96)';
-    roundRect(g, p.x - bw / 2, p.y - 128, bw, 34, 10); g.fill();
+    roundRect(g, bubX - bw / 2, bubY, bw, 34, 10); g.fill();
+    g.beginPath();                                            // 气泡小尾巴指向人物
+    g.moveTo(bubX - 7, bubY + 33); g.lineTo(bubX + 7, bubY + 33); g.lineTo(bubX, bubY + 43);
+    g.closePath(); g.fill();
     g.fillStyle = '#26303a';
-    g.fillText(p.bubble.length > 18 ? p.bubble.slice(0, 18) + '…' : p.bubble, p.x, p.y - 110);
+    g.fillText(p.bubble.length > 18 ? p.bubble.slice(0, 18) + '…' : p.bubble, bubX, bubY + 18);
   }
 }
 
@@ -899,14 +919,16 @@ function updateSceneUI(now) {
   if (now - lastSceneUiAt < 120) return;
   lastSceneUiAt = now;
   const enterBtn = $('btn-enter-building'), exitBtn = $('btn-exit-building'),
-        seatBtn = $('btn-seat'), sceneLabel = $('scene-label');
+        seatBtn = $('btn-seat'), sceneLabel = $('scene-label'), talkBtn = $('btn-dorm-talk');
   if (!entered) {
     enterBtn.classList.add('hidden'); exitBtn.classList.add('hidden');
     seatBtn.classList.add('hidden'); sceneLabel.classList.add('hidden');
+    talkBtn.classList.add('hidden');
     return;
   }
   if (me.scene === 'outdoor') {
     exitBtn.classList.add('hidden'); seatBtn.classList.add('hidden');
+    talkBtn.classList.add('hidden');
     sceneLabel.classList.add('hidden');
     $('minimap').classList.remove('hidden');
     currentEntrance = myActivity() ? null : M.ENTRANCES.find(e =>
@@ -929,9 +951,13 @@ function updateSceneUI(now) {
     const seat = seatOf(me);
     seatBtn.textContent = seat && seat.pose === 'lie' ? '起床' : '站起来';
     seatBtn.classList.remove('hidden');
+    // 躺在宿舍床上才有「和舍友说话」按钮，站起来消失
+    talkBtn.classList.toggle('hidden',
+      !(me.pose === 'lie' && ent && (ent.type === 'dorm' || ent.type === 'dorm8')));
     currentSeat = null;
     return;
   }
+  talkBtn.classList.add('hidden');
   const taken = new Set();
   others.forEach(o => { if (o.scene === me.scene && o.seat) taken.add(o.seat); });
   let best = null, bd = 1e9;
@@ -959,6 +985,10 @@ $('btn-enter-building').onclick = () => {
 $('btn-exit-building').onclick = () => {
   if (!wsOpen) return toast('还没连上服务器，稍等一下');
   fadeTo(() => send({ type: 'scene_exit' }));
+};
+$('btn-dorm-talk').onclick = () => {
+  if (!wsOpen) return toast('还没连上服务器，稍等一下');
+  send({ type: 'dorm_talk' }); // 台词由服务端轮换并广播给同宿舍的人
 };
 $('btn-seat').onclick = () => {
   if (!wsOpen) return toast('还没连上服务器，稍等一下');
@@ -1326,6 +1356,7 @@ function onMsg(m) {
     case 'player_scene': {
       const o = m.id === me.id ? me : others.get(m.id);
       if (o) { o.scene = m.scene; o.pose = m.pose; o.seat = m.seat;
+        if (!m.pose) { o.bubble = null; o.talkAt = 0; } // 起身/出门后清掉夜聊气泡
         if (o !== me) { o.x = m.x; o.y = m.y; o.tx = m.x; o.ty = m.y; o.dir = m.dir; o.moving = false; } }
       lastSceneUiAt = 0;
       break; }
@@ -1337,8 +1368,17 @@ function onMsg(m) {
       break;
     case 'seat_left':
       me.seat = null; me.pose = null; me.x = m.x; me.y = m.y;
+      me.bubble = null; me.talkAt = 0;
       lastSentPos = { x: -1, y: -1 }; lastSceneUiAt = 0;
       break;
+    case 'dorm_talk': {
+      const o = m.id === me.id ? me : others.get(m.id);
+      if (o && o.scene === m.scene) { // 只显示同宿舍人的夜聊气泡+动作
+        o.bubble = m.text; o.bubbleAt = Date.now(); o.bubbleDur = 3200; o.talkAt = Date.now();
+      }
+      break; }
+    case 'dorm_talk_rejected':
+      toast(m.reason || '现在还不能说话'); break;
     case 'positions':
       (m.players || []).forEach(p => {
         const o = others.get(p.id); if (!o) return;
@@ -1349,7 +1389,7 @@ function onMsg(m) {
     case 'chat': {
       addChat(m);
       const o = m.id === me.id ? me : others.get(m.id);
-      if (o) { o.bubble = m.text; o.bubbleAt = Date.now(); }
+      if (o) { o.bubble = m.text; o.bubbleAt = Date.now(); o.bubbleDur = 4200; }
       break; }
     case 'note_added':
       notes.push(m.note); renderWall(); toast('留言已贴上墙，所有人都能看到'); break;
