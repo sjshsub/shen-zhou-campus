@@ -337,7 +337,28 @@ function drawGround(g, cam) {
     g.strokeStyle = '#fff'; g.lineWidth = 3;
     g.strokeRect(ct.x + 14, cy + 14, ct.w - 28, ct.h / 3 - 36);
     g.beginPath(); g.arc(ct.x + ct.w / 2, cy + ct.h / 6 - 4, 30, 0, 7); g.stroke();
-    g.fillStyle = '#e8e8e8'; g.fillRect(ct.x + 46, cy + ct.h / 6 - 16, 6, 32); g.fillRect(ct.x + ct.w - 52, cy + ct.h / 6 - 16, 6, 32);
+    // 篮筐：立柱+白色篮板(红框)+橙色篮圈+白篮网，篮圈中心对齐 hoops 坐标（投篮落点）
+    for (const [hi, hoop] of M.BASKETBALL[r].hoops.entries()) {
+      const out = hi === 0 ? -1 : 1; // 立柱朝场外
+      const poleX = hoop.x + out * 34, rimY = hoop.y - 62;
+      g.fillStyle = 'rgba(0,0,0,.25)';
+      g.beginPath(); g.ellipse(poleX, hoop.y + 8, 16, 5, 0, 0, 7); g.fill(); // 柱底阴影
+      g.fillStyle = '#2e4a3a'; g.fillRect(poleX - 5, hoop.y - 4, 10, 14); // 柱基座
+      g.fillStyle = '#3c5a4a'; g.fillRect(poleX - 4, rimY - 26, 8, hoop.y - rimY + 22); // 立柱
+      g.fillStyle = '#2e4a3a'; g.fillRect(Math.min(poleX, hoop.x + out * 10), rimY - 24, Math.abs(poleX - (hoop.x + out * 10)), 6); // 横臂
+      const bx = hoop.x + out * 16; // 篮板中心（篮圈内侧）
+      g.fillStyle = '#f7f9fb'; g.fillRect(bx - 28, rimY - 40, 56, 38); // 白篮板
+      g.strokeStyle = '#c0392b'; g.lineWidth = 4; g.strokeRect(bx - 28, rimY - 40, 56, 38); // 红边框
+      g.lineWidth = 3; g.strokeRect(bx - 13, rimY - 22, 26, 18); // 红色小方框
+      g.strokeStyle = 'rgba(240,248,255,.95)'; g.lineWidth = 2; // 白篮网
+      for (let i = -2; i <= 2; i++) {
+        g.beginPath(); g.moveTo(hoop.x + i * 6, rimY + 2); g.lineTo(hoop.x + i * 3, rimY + 24); g.stroke();
+      }
+      g.beginPath(); g.moveTo(hoop.x - 11, rimY + 13); g.lineTo(hoop.x + 11, rimY + 13); g.stroke();
+      g.beginPath(); g.moveTo(hoop.x - 7, rimY + 24); g.lineTo(hoop.x + 7, rimY + 24); g.stroke();
+      g.strokeStyle = '#e07a2a'; g.lineWidth = 4.5; // 橙色篮圈
+      g.beginPath(); g.ellipse(hoop.x, rimY, 14, 5.5, 0, 0, 7); g.stroke();
+    }
   }
   label(g, '操场', tr.cx, tr.cy - tr.ry + 40);
   label(g, '篮球场', ct.x + ct.w / 2, ct.y - 26);
