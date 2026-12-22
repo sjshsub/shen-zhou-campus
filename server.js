@@ -40,6 +40,8 @@ async function initStore() {
       id INTEGER PRIMARY KEY, title TEXT, body TEXT, at INTEGER)`);
     await turso.execute(`CREATE TABLE IF NOT EXISTS graffiti (
       wall TEXT PRIMARY KEY, strokes TEXT, updated INTEGER)`);
+    await turso.execute(`CREATE TABLE IF NOT EXISTS stats (
+      k TEXT PRIMARY KEY, v TEXT, updated INTEGER)`);
     console.log('[store] Turso 已连接');
   } else {
     console.log('[store] 未配置 Turso，使用本地 JSON 文件:', DATA_FILE);
@@ -56,6 +58,9 @@ function readLocalStore() {
   raw.checkins = raw.checkins && typeof raw.checkins === 'object' ? raw.checkins : {};
   raw.announce = raw.announce || null;
   raw.graffiti = raw.graffiti && typeof raw.graffiti === 'object' ? raw.graffiti : {};
+  raw.peak = raw.peak && Number(raw.peak.count) > 0
+    ? { count: Math.floor(Number(raw.peak.count)), at: Number(raw.peak.at) || null }
+    : { count: 0, at: null };
   let maxNote = 0, maxReply = 0;
   raw.notes.forEach(n => { if (Number(n.id) > maxNote) maxNote = Number(n.id); });
   raw.notes.forEach(n => { if (!Number(n.id)) n.id = ++maxNote; }); // 旧留言补 id
@@ -301,6 +306,30 @@ function cleanStroke(st) { // 校验并清洗一笔涂鸦，非法返回 null
   return { c, w, e, p: pts };
 }
 
+/* 历史最高同时在线：峰值人数 + 发生时间，持久化（Turso stats 表 / 本地 JSON peak） */
+let peak = { count: 0, at: null };
+async function loadPeak() {
+  if (turso) {
+    const rs = await turso.execute("SELECT v FROM stats WHERE k = 'peak'");
+    try { const p = rs.rows.length ? JSON.parse(rs.rows[0].v || 'null') : null;
+      if (p && Number(p.count) > 0)
+        peak = { count: Math.floor(Number(p.count)), at: Number(p.at) || null };
+    } catch (e) {}
+  } else peak = readLocalStore().peak || { count: 0, at: null };
+  return peak;
+}
+async function noteOnlinePeak() { // 在线人数变化（有人加入）时调用，破纪录才落盘
+  if (players.size <= peak.count) return peak;
+  peak = { count: players.size, at: Date.now() };
+  try {
+    if (turso) await turso.execute({ sql: `INSERT INTO stats (k, v, updated) VALUES ('peak',?,?)
+      ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated = excluded.updated`,
+      args: [JSON.stringify(peak), peak.at] });
+    else { readLocalStore().peak = peak; writeLocalStore(); }
+  } catch (e) { console.error('[peak] 保存失败', e.message); }
+  return peak;
+}
+
 /* ---------- HTTP：静态站 + 健康检查 ---------- */
 const MIME = { '.html':'text/html; charset=utf-8', '.js':'text/javascript; charset=utf-8',
   '.css':'text/css; charset=utf-8', '.json':'application/json', '.png':'image/png',
@@ -310,7 +339,8 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   if (url.pathname === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ ok: true, online: players.size, notes: notesCache.length,
+    return res.end(JSON.stringify({ ok: true, online: players.size,
+      peak: peak.count, peakAt: peak.at, notes: notesCache.length,
       weather: weatherCache ? { code: weatherCache.code, temp: weatherCache.temp } : null }));
   }
   if (url.pathname === '/api/weather') {
@@ -544,12 +574,15 @@ wss.on('connection', ws => {
         scene: 'outdoor', pose: null, seat: null, returnX: 0, returnY: 0,
         lastPosAt: Date.now(), lastChatAt: 0, lastNoteAt: 0, lastReplyAt: 0, lastLikeAt: 0, lastEmoteAt: 0, lastPmAt: 0, lastDormTalkAt: 0, dormTalkIdx: 0, lastDeleteAt: 0, lastAdminAt: 0, phone: null, lastGraffitiAt: 0, lastGreetAt: 0 };
       players.set(id, me); bySecret.set(secret, id);
-      send({ type: 'welcome', id, secret, online: players.size, serverNow: Date.now(),
+      await noteOnlinePeak(); // 破纪录则更新历史最高并落盘
+      send({ type: 'welcome', id, secret, online: players.size,
+        peak: peak.count, peakAt: peak.at, serverNow: Date.now(),
         players: [...players.values()].map(pub), notes: notesCache, chat: chatHistory,
         activities: actList(), weather: weatherCache,
         announce: announceCache, checkins: me.checkins, title: me.title,
         phoneBusy: phoneBusyObj(), graffiti: graffitiStore });
-      broadcast({ type: 'player_joined', player: pub(me), online: players.size }, id);
+      broadcast({ type: 'player_joined', player: pub(me), online: players.size,
+        peak: peak.count, peakAt: peak.at }, id);
       return;
     }
     if (!me) return; // 未 join 的连接不能做任何事（聊天/留言都以连接身份为准，忽略客户端自报 id）
@@ -810,7 +843,8 @@ wss.on('connection', ws => {
       if (/^\d{4}$/.test(m.cohort || '')) me.cohort = m.cohort;
       me.gender = m.gender === 'female' ? 'female' : 'male';
       if (/^[mf][1-4]$/.test(m.hair || '')) me.hair = m.hair;
-      broadcast({ type: 'player_joined', player: pub(me), online: players.size }, me.id);
+      broadcast({ type: 'player_joined', player: pub(me), online: players.size,
+        peak: peak.count, peakAt: peak.at }, me.id);
     } else if (m.type === 'chat') {
       const text = clean(m.text, 120);
       if (!text || Date.now() - me.lastChatAt < 600) return;
@@ -1046,7 +1080,8 @@ wss.on('connection', ws => {
     if (me && players.get(me.id) === me) {
       actLeave(me, true); freeSeat(me); releasePhone(me); // 断线自动退出活动、释放座位和电话
       players.delete(me.id);
-      broadcast({ type: 'player_left', id: me.id, online: players.size });
+      broadcast({ type: 'player_left', id: me.id, online: players.size,
+        peak: peak.count, peakAt: peak.at });
       broadcastActs();
     }
   });
@@ -1054,7 +1089,7 @@ wss.on('connection', ws => {
 
 initStore().then(async () => {
   const n = await loadNotes();
-  await loadCheckins(); await loadAnnounce(); await loadGraffiti();
+  await loadCheckins(); await loadAnnounce(); await loadGraffiti(); await loadPeak();
   return n;
 }).then(n => {
   notesCache = n;

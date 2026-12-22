@@ -138,6 +138,7 @@ export class CampusRoom {
     this.phoneTaken = new Map(); // phoneId -> playerId（墙式电话占用）
     this.graffiti = null;        // {east:[stroke],west:[stroke]} 涂鸦笔画
     this.graffitiSaveTimer = null;
+    this.peak = undefined;      // 历史最高同时在线 {count, at}（DO storage 'peak'）
   }
   async loadNotes() {
     if (this.notes) return this.notes;
@@ -196,6 +197,25 @@ export class CampusRoom {
       this.broadcast({ type: 'phone_state', phones: this.phoneBusyObj() });
     }
   }
+  async loadPeak() {
+    if (this.peak === undefined) {
+      const p = await this.ctx.storage.get('peak');
+      this.peak = p && Number(p.count) > 0
+        ? { count: Math.floor(Number(p.count)), at: Number(p.at) || null }
+        : { count: 0, at: null };
+    }
+    return this.peak;
+  }
+  async noteOnlinePeak() { // 在线人数变化（有人加入）时调用，破纪录才落盘
+    await this.loadPeak();
+    if (this.players.size > this.peak.count) {
+      this.peak = { count: this.players.size, at: Date.now() };
+      try { await this.ctx.storage.put('peak', this.peak); } catch (e) {}
+    }
+    return this.peak;
+  }
+  peakFields() { const p = this.peak || { count: 0, at: null };
+    return { peak: p.count, peakAt: p.at }; }
   async loadAnnounce() {
     if (this.announce === undefined)
       this.announce = (await this.ctx.storage.get('announce')) || null;
@@ -321,7 +341,9 @@ export class CampusRoom {
   async fetch(request) {
     const url = new URL(request.url);
     if (url.pathname === '/health') {
-      return Response.json({ ok: true, online: this.players.size, notes: (await this.loadNotes()).length });
+      await this.loadPeak();
+      return Response.json({ ok: true, online: this.players.size, ...this.peakFields(),
+        notes: (await this.loadNotes()).length });
     }
     if (url.pathname === '/api/notes') return Response.json((await this.loadNotes()).slice(-200));
     if (url.pathname === '/api/weather') return Response.json(await this.ensureWeather());
@@ -349,13 +371,16 @@ export class CampusRoom {
           scene: 'outdoor', pose: null, seat: null, returnX: 0, returnY: 0,
           lastPosAt: Date.now(), lastChatAt: 0, lastNoteAt: 0, lastReplyAt: 0, lastLikeAt: 0, lastEmoteAt: 0, lastPmAt: 0, lastDormTalkAt: 0, dormTalkIdx: 0, lastDeleteAt: 0, lastAdminAt: 0, phone: null, lastGraffitiAt: 0, lastGreetAt: 0 };
         this.players.set(server, me); this.bySecret.set(secret, id);
-        send({ type: 'welcome', id, secret, online: this.players.size, serverNow: Date.now(),
+        await this.noteOnlinePeak(); // 破纪录则更新历史最高并落盘
+        send({ type: 'welcome', id, secret, online: this.players.size, ...this.peakFields(),
+          serverNow: Date.now(),
           players: [...this.players.values()].map(p => this.pub(p)),
           notes: (await this.loadNotes()).slice(-200), chat: this.chat,
           activities: this.actList(), weather: this.weather,
           announce: await this.loadAnnounce(), checkins: me.checkins, title: me.title,
           phoneBusy: this.phoneBusyObj(), graffiti: await this.loadGraffiti() });
-        this.broadcast({ type: 'player_joined', player: this.pub(me), online: this.players.size }, server);
+        this.broadcast({ type: 'player_joined', player: this.pub(me), online: this.players.size,
+          ...this.peakFields() }, server);
         this.ensureWeather(); // 过期则刷新并广播 weather
         return;
       }
@@ -602,7 +627,8 @@ export class CampusRoom {
         if (/^\d{4}$/.test(m.cohort || '')) me.cohort = m.cohort;
         me.gender = m.gender === 'female' ? 'female' : 'male';
         if (/^[mf][1-4]$/.test(m.hair || '')) me.hair = m.hair;
-        this.broadcast({ type: 'player_joined', player: this.pub(me), online: this.players.size }, server);
+        this.broadcast({ type: 'player_joined', player: this.pub(me), online: this.players.size,
+          ...this.peakFields() }, server);
         this.ensureWeather(); // 过期则刷新并广播 weather
       } else if (m.type === 'chat') {
         const text = clean(m.text, 120);
@@ -815,7 +841,8 @@ export class CampusRoom {
       if (me && this.players.get(server) === me) {
         this.actLeave(me, true); this.freeSeat(me); this.releasePhone(me);
         this.players.delete(server);
-        this.broadcast({ type: 'player_left', id: me.id, online: this.players.size });
+        this.broadcast({ type: 'player_left', id: me.id, online: this.players.size,
+          ...this.peakFields() });
         this.broadcastActs();
       }
     };
