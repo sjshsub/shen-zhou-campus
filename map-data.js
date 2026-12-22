@@ -113,6 +113,13 @@
 
   // 操场椭圆：中心按 SCALE 拉开，半径放大 1.25 倍（跑道更宽敞）
   var TRACK = { cx: px(1020), cy: px(540), rx: 1000, ry: 413 };
+  /* 操场升旗台（用户站位：足球场南边线与南侧跑道之间、中线正南）：
+     台座 x1394-1564、y1000-1048，北距足球场南线 27px，南距跑道面
+     (草坪南缘 y1066) 18px，整座不占跑道、跑道通行不受影响；
+     台座占地即碰撞，cx 中心、baseY 台座底边 */
+  var TRACK_FLAG = { cx: TRACK.cx, baseY: TRACK.cy + 265, w: 170, h: 48 };
+  TRACK_FLAG.x = TRACK_FLAG.cx - TRACK_FLAG.w / 2;
+  TRACK_FLAG.y = TRACK_FLAG.baseY - TRACK_FLAG.h;
   // 东侧篮球场区：位置按 SCALE，场地宽 x1.2、高 x1.3
   var COURTS = { x: px(1760), y: px(300), w: 456, h: 650 };
 
@@ -243,7 +250,8 @@
    .concat(PHONE_WALLS.map(function (w) { return { x:w.x, y:w.y, w:w.w, h:w.h }; }))
    .concat([{ x:AUTHOR_NPC.x - 15, y:AUTHOR_NPC.y - 12, w:30, h:24 }]) // 作者NPC小碰撞
    .concat([{ x:GAOKAO_SIGN.x, y:GAOKAO_SIGN.y, w:GAOKAO_SIGN.w, h:GAOKAO_SIGN.h }]) // 高考倒计时牌底座
-   .concat([{ x:FRUIT_STALLS.x, y:FRUIT_STALLS.y, w:FRUIT_STALLS.w, h:FRUIT_STALLS.h }]); // 水果窗口整排
+   .concat([{ x:FRUIT_STALLS.x, y:FRUIT_STALLS.y, w:FRUIT_STALLS.w, h:FRUIT_STALLS.h }]) // 水果窗口整排
+   .concat([{ x:TRACK_FLAG.x, y:TRACK_FLAG.y, w:TRACK_FLAG.w, h:TRACK_FLAG.h }]); // 操场升旗台台座
 
   function colliders() {
     return BUILDINGS.map(function (b) { return { x:b.x, y:b.y, w:b.w, h:b.h }; })
@@ -518,7 +526,7 @@
 
   return { SCALE:SCALE, WORLD:WORLD, SPAWN:SPAWN, WALL:WALL, AUTHOR_NPC:AUTHOR_NPC, BUILDINGS:BUILDINGS,
            CHECKINS:CHECKINS, checkinById:checkinById,
-           STATUE:STATUE, GAOKAO_SIGN:GAOKAO_SIGN, FRUIT_STALLS:FRUIT_STALLS, TRACK:TRACK, COURTS:COURTS, TT_TABLES:TT_TABLES,
+           STATUE:STATUE, GAOKAO_SIGN:GAOKAO_SIGN, FRUIT_STALLS:FRUIT_STALLS, TRACK:TRACK, TRACK_FLAG:TRACK_FLAG, COURTS:COURTS, TT_TABLES:TT_TABLES,
            GREENBELT:GREENBELT, FENCE:FENCE, PHONE_WALLS:PHONE_WALLS,
            phoneWallById:phoneWallById, phoneById:phoneById, nearPhoneWall:nearPhoneWall, BASKETBALL:BASKETBALL, BADMINTON:BADMINTON,
            ZONES:ZONES, zoneById:zoneById, nearZone:nearZone, zoneSpot:zoneSpot,

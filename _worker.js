@@ -15,7 +15,8 @@ const FENCE_SEGMENTS = [
   { x: 612, y: 1906, w: 444, h: 78 }, // 水果窗口整排（map-data FRUIT_STALLS 同步，超市西边）
   { x: 1410, y: 4258, w: 70, h: 40 }, // 大门左柱（map-data EXTRA_COLLIDERS 同步）
   { x: 1710, y: 4258, w: 70, h: 40 }, // 大门右柱
-  { x: 1362, y: 4228, w: 44, h: 58 } // 左侧门内保安岗亭
+  { x: 1362, y: 4228, w: 44, h: 58 }, // 左侧门内保安岗亭
+  { x: 1394, y: 1000, w: 170, h: 48 } // 操场升旗台台座（map-data TRACK_FLAG 同步，足球场南线与跑道之间）
 ];
 const fenceHits = (x, y, r) => FENCE_SEGMENTS.some(c => {
   const nx = Math.max(c.x, Math.min(x, c.x + c.w));

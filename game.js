@@ -640,6 +640,43 @@ function drawFlagStage(g, b) {
     g.beginPath(); g.arc(px + p[0], b.y + p[1] + wv * .4, 1.9, 0, 7); g.fill(); });
 }
 
+/* 操场升旗台：足球场南边线与南侧跑道之间、中线正南（用户站位）。
+   石质台座 + 台阶 + 银色旗杆 + 飘动红旗，画法与主楼前升旗台一致、略小一号 */
+function drawTrackFlag(g, now) {
+  const f = M.TRACK_FLAG, cx = f.cx, baseY = f.baseY;
+  softShadow(g, f.x - 14, f.y, f.w + 28, f.h, .2);
+  gradRect(g, f.x, f.y, f.w, f.h, '#6b5d4c', '#4a3f33');                 // 石质台基
+  g.fillStyle = 'rgba(255,255,255,.16)'; g.fillRect(f.x, f.y, f.w, 5);   // 台面受光
+  g.strokeStyle = 'rgba(0,0,0,.3)'; g.lineWidth = 2;                     // 台面砖缝
+  g.beginPath();
+  for (let x = f.x + 34; x < f.x + f.w; x += 34) { g.moveTo(x, f.y + 4); g.lineTo(x, baseY - 4); }
+  g.stroke();
+  g.fillStyle = '#8a7a64'; g.fillRect(f.x - 6, baseY - 6, f.w + 12, 6);  // 台座底边压条
+  for (let i = 0; i < 3; i++) {                                          // 南侧台阶
+    gradRect(g, cx - 30, baseY - 10 - i * 10, 60, 8, '#9a8870', '#77664f');
+    g.fillStyle = 'rgba(255,255,255,.25)'; g.fillRect(cx - 30, baseY - 10 - i * 10, 60, 2.4);
+  }
+  g.fillStyle = '#8a7a64';                                               // 旗杆基座
+  g.beginPath(); g.ellipse(cx, f.y + 14, 24, 8, 0, 0, 7); g.fill();
+  g.fillStyle = '#a08a6c';
+  g.beginPath(); g.ellipse(cx, f.y + 12, 17, 6, 0, 0, 7); g.fill();
+  const pg = g.createLinearGradient(cx - 3, 0, cx + 3, 0);               // 银色旗杆渐变
+  pg.addColorStop(0, '#f2f5f7'); pg.addColorStop(.5, '#c3ccd2'); pg.addColorStop(1, '#8f9aa2');
+  g.fillStyle = pg; g.fillRect(cx - 3, f.y - 196, 6, 212);
+  g.fillStyle = '#e8b93c'; g.beginPath(); g.arc(cx, f.y - 202, 6, 0, 7); g.fill(); // 金顶球
+  const wv = Math.sin((now || Date.now()) / 420 + 1.3) * 5;              // 红旗飘动（与主楼前错相位）
+  const fg = g.createLinearGradient(cx, 0, cx + 66, 0);
+  fg.addColorStop(0, '#e0342c'); fg.addColorStop(1, '#b81f1a');
+  g.fillStyle = fg;
+  g.beginPath(); g.moveTo(cx + 3, f.y - 196);
+  g.quadraticCurveTo(cx + 37, f.y - 190 + wv, cx + 66, f.y - 196 + wv * 1.6);
+  g.quadraticCurveTo(cx + 37, f.y - 176 + wv, cx + 3, f.y - 168); g.closePath(); g.fill();
+  g.fillStyle = '#ffd23f';                                               // 五星（大星+小星点）
+  g.beginPath(); g.arc(cx + 16, f.y - 186 + wv * .3, 4.6, 0, 7); g.fill();
+  [[26,-192],[29,-185],[29,-178],[26,-172]].forEach(p => {
+    g.beginPath(); g.arc(cx + p[0], f.y + p[1] + wv * .4, 1.9, 0, 7); g.fill(); });
+}
+
 function drawWall(g, b) {
   softShadow(g, b.x, b.y, b.w, b.h, .2);
   gradRect(g, b.x, b.y, b.w, b.h, '#9a6a44', '#7c5233');                 // 木质墙身
@@ -2391,6 +2428,8 @@ function drawMinimap() {
   mm.fillStyle = '#e4572e'; // 水果窗口标记
   mm.fillRect(M.FRUIT_STALLS.x * sx, M.FRUIT_STALLS.y * sy,
               Math.max(4, M.FRUIT_STALLS.w * sx), 3);
+  mm.fillStyle = '#e0342c'; // 操场升旗台标记
+  mm.beginPath(); mm.arc(M.TRACK_FLAG.cx * sx, M.TRACK_FLAG.baseY * sy, 2.6, 0, 7); mm.fill();
   mm.fillStyle = '#e0342c'; // 高考倒计时牌标记
   mm.beginPath(); mm.arc(M.GAOKAO_SIGN.cx * sx, M.GAOKAO_SIGN.baseY * sy, 3, 0, 7); mm.fill();
   mm.fillStyle = '#fff'; mm.strokeStyle = '#e8b93c'; mm.lineWidth = 1.6; // 陶行知雕像标记
@@ -3680,6 +3719,7 @@ function frame(now) {
       .concat([{ y: M.AUTHOR_NPC.y, authorNpc: true }])
       .concat([{ y: M.GAOKAO_SIGN.baseY, gaokaoSign: true }])
       .concat([{ y: M.FRUIT_STALLS.y + M.FRUIT_STALLS.h, fruitStalls: true }])
+      .concat([{ y: M.TRACK_FLAG.baseY, trackFlag: true }])
       .sort((a, b) => a.y - b.y);
     sorted.forEach(it => {
       if (it.building) {
@@ -3691,6 +3731,7 @@ function frame(now) {
       else if (it.statue) drawStatue(ctx);
       else if (it.gaokaoSign) drawGaokaoSign(ctx, now);
       else if (it.fruitStalls) drawFruitStalls(ctx, now);
+      else if (it.trackFlag) drawTrackFlag(ctx, now);
       else if (it.authorNpc) drawAuthorNpc(ctx, now);
       else if (it.tree) drawTree(ctx, it.tree);
       else if (it.phoneWall) drawPhoneWall(ctx, it.phoneWall);
@@ -4331,6 +4372,8 @@ function photoLocation() {
     if (d < bestD) { bestD = d; best = '高考倒计时牌旁'; } }
   { const d = Math.hypot(me.x - M.FRUIT_STALLS.cx, me.y - M.FRUIT_STALLS.cy);
     if (d < bestD) { bestD = d; best = '水果窗口旁'; } }
+  { const d = Math.hypot(me.x - M.TRACK_FLAG.cx, me.y - M.TRACK_FLAG.baseY);
+    if (d < bestD) { bestD = d; best = '操场升旗台旁'; } }
   return best;
 }
 $('btn-photo').onclick = () => {
