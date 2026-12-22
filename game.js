@@ -603,3 +603,18 @@ function frame(now) {
   if (entered) drawMinimap();
 }
 requestAnimationFrame(frame);
+
+/* ---------- 开屏启动动画 ---------- */
+(function splash() {
+  const el = $('splash');
+  if (!el) return;
+  let gone = false;
+  const dismiss = () => {
+    if (gone) return; gone = true;
+    el.classList.add('done');
+    setTimeout(() => el.remove(), 560);
+  };
+  el.addEventListener('click', dismiss);
+  const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  setTimeout(dismiss, reduced ? 250 : 3050);
+})();
