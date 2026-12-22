@@ -159,6 +159,28 @@ const trees = [];
     trees.push({ x, y, s: .8 + rnd() * .7 });
   }
 })();
+/* 树干碰撞（仅客户端）：树干宽 9*s，取半径 6*s 与人物半径 14 相称，
+   只挡树干本身、树冠下可走。生成时已避开建筑/跑道/主路/运动区
+   （见上），不会堵路。服务端不校验树干（Cloudflare 版建筑碰撞本就
+   由前端执行，Node 版 map-data 校验也比前端宽松），客户端更严不会
+   被 correction 拉回；旧版玩家仍可站在树干处，但深度排序后不再穿模。
+   若出生/回位等原因已身处树干内，允许朝远离树干方向移动脱困。 */
+function treeHits(x, y, r, fromX, fromY) {
+  for (const t of trees) {
+    const rr = r + 6 * t.s, dx = x - t.x, dy = y - t.y;
+    if (dx * dx + dy * dy >= rr * rr) continue;
+    if (fromX != null) {
+      const fx = fromX - t.x, fy = fromY - t.y;
+      if (fx * fx + fy * fy < rr * rr &&
+          dx * dx + dy * dy >= fx * fx + fy * fy) continue; // 脱困方向放行
+    }
+    return true;
+  }
+  return false;
+}
+function outdoorHits(x, y, r, fromX, fromY) {
+  return M.hits(x, y, r) || treeHits(x, y, r, fromX, fromY);
+}
 
 function label(g, text, x, y, vertical) {
   g.save(); g.font = 'bold 25px "PingFang SC","Microsoft YaHei",sans-serif';
@@ -254,37 +276,107 @@ function dormWindowLit(b, r, c, teacher) {
 // 不然 rgba(10,18,55,.44) 的夜色罩 + 暗角 + 阴天灰调会把亮窗压成灰蓝，看着像没开灯。
 let litGlowQueue = [];
 let litBaseY = 0;          // 当前绘制建筑的南缘（基底）y，亮窗入队时记录
-let glowOccluders = [];    // 前景人物/设施包围盒：亮窗重画不能盖住它们（否则像穿模）
-function glowBlocked(q, pad) {
-  return glowOccluders.some(o => o.frontY > q.baseY &&
+let glowOccluders = [];    // 前景人物/设施实际矩形：亮窗重画只挖掉与它们重叠的那一小块
+function glowHoles(q, pad) { // 与窗（外扩 pad）相交、且基底在楼南侧（楼前）的前景盒
+  return glowOccluders.filter(o => o.frontY > q.baseY &&
     q.x - pad < o.x + o.w && q.x + q.w + pad > o.x &&
     q.y - pad < o.y + o.h && q.y + q.h + pad > o.y);
+}
+// 矩形减法：rect 挖掉 holes 后拆成互不重叠的子矩形。旧版只要人物靠近就整窗
+// 跳过重画，窗户留在夜色罩下整片变黑；现在只挡身体/名字牌实际盖住的部分，
+// 窗户其余部分照常发亮。
+function subtractRects(rect, holes) {
+  let rects = [rect];
+  for (const h of holes) {
+    const out = [];
+    for (const r of rects) {
+      const ix = Math.max(r.x, h.x), iy = Math.max(r.y, h.y);
+      const ix2 = Math.min(r.x + r.w, h.x + h.w), iy2 = Math.min(r.y + r.h, h.y + h.h);
+      if (ix >= ix2 || iy >= iy2) { out.push(r); continue; }
+      if (ix > r.x) out.push({ x: r.x, y: r.y, w: ix - r.x, h: r.h });
+      if (ix2 < r.x + r.w) out.push({ x: ix2, y: r.y, w: r.x + r.w - ix2, h: r.h });
+      if (iy > r.y) out.push({ x: ix, y: r.y, w: ix2 - ix, h: iy - r.y });
+      if (iy2 < r.y + r.h) out.push({ x: ix, y: iy2, w: ix2 - ix, h: r.y + r.h - iy2 });
+    }
+    rects = out;
+    if (!rects.length) break;
+  }
+  return rects;
+}
+function clipMinusHoles(g, rect, holes) { // 裁剪到 rect 挖掉 holes 后的区域，返回是否还有可画处
+  const parts = subtractRects(rect, holes);
+  if (!parts.length) return false;
+  g.beginPath();
+  for (const r of parts) g.rect(r.x, r.y, r.w, r.h);
+  g.clip();
+  return true;
+}
+// 人物前景盒按实际绘制尺寸拆：身体、名字牌、称号牌、气泡、头顶图标各一块，
+// 不再用 184×188 的大盒子（那会把整片窗户一起挡黑）。
+function playerGlowOccluders(g, p) {
+  const oldFont = g.font;
+  const out = [{ x: p.x - 15, y: p.y - 55, w: 30, h: 60, frontY: p.y }]; // 身体（头像约 26×53）
+  g.font = 'bold 19px "PingFang SC","Microsoft YaHei",sans-serif';
+  const tw = g.measureText(`${p.name} · ${p.cohort}届`).width + 18;
+  out.push({ x: p.x - tw / 2 - 2, y: p.y - 88, w: tw + 4, h: 35, frontY: p.y }); // 名字牌
+  if (p.title) {
+    g.font = 'bold 15px "PingFang SC","Microsoft YaHei",sans-serif';
+    const w = g.measureText('🏆 ' + p.title).width + 16;
+    out.push({ x: p.x - w / 2 - 2, y: p.y - 118, w: w + 4, h: 27, frontY: p.y }); // 称号牌
+  }
+  if (p.actWait) out.push({ x: p.x - 58, y: p.y - 124, w: 116, h: 29, frontY: p.y }); // 等待牌
+  if (p.bubble && Date.now() - p.bubbleAt < (p.bubbleDur || 4200)) { // 聊天气泡（与 drawPlayer 同算法）
+    g.font = '17px "PingFang SC","Microsoft YaHei",sans-serif';
+    const lines = []; let cur = '';
+    for (const ch of p.bubble) {
+      if (cur && g.measureText(cur + ch).width > 252) { lines.push(cur); cur = ch; }
+      else cur += ch;
+    }
+    if (cur) lines.push(cur);
+    const shown = lines.slice(0, 3);
+    const bw = Math.max(...shown.map(t => g.measureText(t).width)) + 24;
+    const bh = shown.length * 22 + 14;
+    out.push({ x: p.x - bw / 2 - 2, y: p.y - 94 - bh - 2, w: bw + 4, h: bh + 13, frontY: p.y });
+  }
+  if (p.phone || (p.fruitIcon && Date.now() - (p.fruitAt || 0) < 4200) ||
+      (p.emoteAt && Date.now() - p.emoteAt < 1800))
+    out.push({ x: p.x + 14, y: p.y - 116, w: 44, h: 44, frontY: p.y }); // 头顶图标
+  g.font = oldFont;
+  return out;
 }
 function drawLitGlow(g) { // 世界坐标，在 drawWeatherOverlay 之后调用
   if (!litGlowQueue.length) return;
   g.save();
   g.globalCompositeOperation = 'lighter';           // 灯光是加亮，不是盖色
   for (const q of litGlowQueue) {
-    if (glowBlocked(q, 10)) continue; // 光晕不盖前景人物
     const white = q.lit === 'white';
     const cx = q.x + q.w / 2, cy = q.y + q.h / 2, R = Math.max(q.w, q.h) * 1.15;
-    const grad = g.createRadialGradient(cx, cy, 2, cx, cy, R);   // 光晕
-    grad.addColorStop(0, white ? 'rgba(220,225,210,.16)' : 'rgba(255,190,100,.18)');
-    grad.addColorStop(.45, white ? 'rgba(220,225,210,.06)' : 'rgba(255,180,90,.07)');
-    grad.addColorStop(1, 'rgba(255,180,80,0)');
-    g.fillStyle = grad; g.beginPath(); g.arc(cx, cy, R, 0, 7); g.fill();
+    g.save();
+    // 光晕只挖掉前景人物/设施实际盖住的部分，其余照常发亮
+    if (clipMinusHoles(g, { x: cx - R, y: cy - R, w: R * 2, h: R * 2 }, glowHoles(q, R))) {
+      const grad = g.createRadialGradient(cx, cy, 2, cx, cy, R);   // 光晕
+      grad.addColorStop(0, white ? 'rgba(220,225,210,.16)' : 'rgba(255,190,100,.18)');
+      grad.addColorStop(.45, white ? 'rgba(220,225,210,.06)' : 'rgba(255,180,90,.07)');
+      grad.addColorStop(1, 'rgba(255,180,80,0)');
+      g.fillStyle = grad; g.beginPath(); g.arc(cx, cy, R, 0, 7); g.fill();
+    }
+    g.restore();
   }
   g.globalCompositeOperation = 'source-over';
   for (const q of litGlowQueue) {                   // 窗格本体：罩层之上满亮度
-    if (glowBlocked(q, 3)) continue; // 被前景人物/设施挡住的窗不重画，人物在楼前
     const white = q.lit === 'white';
-    g.fillStyle = white ? '#e9e4d2' : '#e6c384'; g.fillRect(q.x, q.y, q.w, q.h);
-    g.fillStyle = white ? '#f4eedb' : '#f0d5a0'; g.fillRect(q.x, q.y, q.w, q.h * .45);
-    g.fillStyle = 'rgba(255,252,240,.18)'; g.fillRect(q.x + 2, q.y + 2, q.w * .3, q.h - 4);
-    g.strokeStyle = white ? 'rgba(150,145,125,.75)' : 'rgba(165,130,80,.75)'; g.lineWidth = 2;
-    g.strokeRect(q.x - 1, q.y - 1, q.w + 2, q.h + 2); // 窗框轮廓保持清晰
-    g.beginPath(); g.moveTo(q.x + q.w / 2, q.y); g.lineTo(q.x + q.w / 2, q.y + q.h);
-    g.moveTo(q.x, q.y + q.h / 2); g.lineTo(q.x + q.w, q.y + q.h / 2); g.stroke();
+    g.save();
+    // 只挡人物身体/名字牌等实际矩形内的窗格部分，窗户其余部分保持亮
+    if (clipMinusHoles(g, { x: q.x - 3, y: q.y - 3, w: q.w + 6, h: q.h + 6 }, glowHoles(q, 3))) {
+      g.fillStyle = white ? '#e9e4d2' : '#e6c384'; g.fillRect(q.x, q.y, q.w, q.h);
+      g.fillStyle = white ? '#f4eedb' : '#f0d5a0'; g.fillRect(q.x, q.y, q.w, q.h * .45);
+      g.fillStyle = 'rgba(255,252,240,.18)'; g.fillRect(q.x + 2, q.y + 2, q.w * .3, q.h - 4);
+      g.strokeStyle = white ? 'rgba(150,145,125,.75)' : 'rgba(165,130,80,.75)'; g.lineWidth = 2;
+      g.strokeRect(q.x - 1, q.y - 1, q.w + 2, q.h + 2); // 窗框轮廓保持清晰
+      g.beginPath(); g.moveTo(q.x + q.w / 2, q.y); g.lineTo(q.x + q.w / 2, q.y + q.h);
+      g.moveTo(q.x, q.y + q.h / 2); g.lineTo(q.x + q.w, q.y + q.h / 2); g.stroke();
+    }
+    g.restore();
   }
   g.restore();
 }
@@ -1361,30 +1453,33 @@ function drawGround(g, cam) {
   for (let y = Math.max(inset, Math.floor(y0 / 290) * 290); y < Math.min(M.WORLD.h - inset, y1); y += 290) {
     g.fillRect(inset - 10, y - 10, 20, 20); g.fillRect(M.WORLD.w - inset - 10, y - 10, 20, 20);
   }
-  // 树
+  // 树影留在地面层；树干+树冠在深度排序层绘制（drawTree），
+  // 人物在树北侧被树冠挡住、南侧在树前，不再整个人盖在树冠上
   trees.forEach(t => {
     if (t.x < x0 - 70 || t.x > x1 + 70 || t.y < y0 - 90 || t.y > y1 + 70) return;
-    const v = ((t.x * 31 + t.y * 17) % 100) / 100;         // 每棵树色相微差（确定性）
     g.fillStyle = 'rgba(24,40,24,.26)';                    // 树影
     g.beginPath(); g.ellipse(t.x + 12 * t.s, t.y + 7 * t.s, 30 * t.s, 10 * t.s, 0, 0, 7); g.fill();
-    gradRect(g, t.x - 4.5 * t.s, t.y - 12 * t.s, 9 * t.s, 20 * t.s, '#7d5836', '#54371f'); // 树干
-    g.strokeStyle = '#5d4028'; g.lineWidth = 3.4 * t.s; g.lineCap = 'round';  // 枝杈
-    g.beginPath(); g.moveTo(t.x, t.y - 10 * t.s); g.lineTo(t.x - 13 * t.s, t.y - 24 * t.s);
-    g.moveTo(t.x, t.y - 12 * t.s); g.lineTo(t.x + 13 * t.s, t.y - 26 * t.s); g.stroke(); g.lineCap = 'butt';
-    const blobs = [[0,-38,31],[-21,-23,22],[21,-23,22],[-11,-14,20],[12,-13,19],[0,-20,25]];
-    g.fillStyle = v > .5 ? '#27632f' : '#2a6b34';          // 暗层
-    blobs.forEach(p => { g.beginPath(); g.arc(t.x + p[0] * t.s, t.y + (p[1] + 3) * t.s, p[2] * t.s, 0, 7); g.fill(); });
-    g.fillStyle = v > .5 ? '#358544' : '#2f7a38';          // 中层
-    blobs.forEach(p => { g.beginPath(); g.arc(t.x + p[0] * t.s, t.y + p[1] * t.s, p[2] * .92 * t.s, 0, 7); g.fill(); });
-    g.fillStyle = 'rgba(120,200,110,.5)';                  // 受光高光（左上）
-    [[-9,-46,13],[-24,-30,9],[6,-34,10]].forEach(p => {
-      g.beginPath(); g.arc(t.x + p[0] * t.s, t.y + p[1] * t.s, p[2] * t.s, 0, 7); g.fill(); });
-    if (v > .82) {                                         // 少数开花树点缀
-      g.fillStyle = 'rgba(242,167,187,.85)';
-      [[-16,-38],[8,-48],[20,-26],[-4,-24]].forEach(p => {
-        g.beginPath(); g.arc(t.x + p[0] * t.s, t.y + p[1] * t.s, 3.4 * t.s, 0, 7); g.fill(); });
-    }
   });
+}
+function drawTree(g, t) {
+  const v = ((t.x * 31 + t.y * 17) % 100) / 100;         // 每棵树色相微差（确定性）
+  gradRect(g, t.x - 4.5 * t.s, t.y - 12 * t.s, 9 * t.s, 20 * t.s, '#7d5836', '#54371f'); // 树干
+  g.strokeStyle = '#5d4028'; g.lineWidth = 3.4 * t.s; g.lineCap = 'round';  // 枝杈
+  g.beginPath(); g.moveTo(t.x, t.y - 10 * t.s); g.lineTo(t.x - 13 * t.s, t.y - 24 * t.s);
+  g.moveTo(t.x, t.y - 12 * t.s); g.lineTo(t.x + 13 * t.s, t.y - 26 * t.s); g.stroke(); g.lineCap = 'butt';
+  const blobs = [[0,-38,31],[-21,-23,22],[21,-23,22],[-11,-14,20],[12,-13,19],[0,-20,25]];
+  g.fillStyle = v > .5 ? '#27632f' : '#2a6b34';          // 暗层
+  blobs.forEach(p => { g.beginPath(); g.arc(t.x + p[0] * t.s, t.y + (p[1] + 3) * t.s, p[2] * t.s, 0, 7); g.fill(); });
+  g.fillStyle = v > .5 ? '#358544' : '#2f7a38';          // 中层
+  blobs.forEach(p => { g.beginPath(); g.arc(t.x + p[0] * t.s, t.y + p[1] * t.s, p[2] * .92 * t.s, 0, 7); g.fill(); });
+  g.fillStyle = 'rgba(120,200,110,.5)';                  // 受光高光（左上）
+  [[-9,-46,13],[-24,-30,9],[6,-34,10]].forEach(p => {
+    g.beginPath(); g.arc(t.x + p[0] * t.s, t.y + p[1] * t.s, p[2] * t.s, 0, 7); g.fill(); });
+  if (v > .82) {                                         // 少数开花树点缀
+    g.fillStyle = 'rgba(242,167,187,.85)';
+    [[-16,-38],[8,-48],[20,-26],[-4,-24]].forEach(p => {
+      g.beginPath(); g.arc(t.x + p[0] * t.s, t.y + p[1] * t.s, 3.4 * t.s, 0, 7); g.fill(); });
+  }
 }
 
 function layoutOf(p) {
@@ -3460,8 +3555,8 @@ function frame(now) {
       if (me.moving) {
         me.dir = Math.abs(v.x) > Math.abs(v.y) ? (v.x > 0 ? 'right' : 'left') : (v.y > 0 ? 'down' : 'up');
         const nx = me.x + v.x * SPEED * dt, ny = me.y + v.y * SPEED * dt;
-        if (!M.hits(nx, me.y, 14)) me.x = nx;
-        if (!M.hits(me.x, ny, 14)) me.y = ny;
+        if (!outdoorHits(nx, me.y, 14, me.x, me.y)) me.x = nx;
+        if (!outdoorHits(me.x, ny, 14, me.x, me.y)) me.y = ny;
         me.walk += dt * 11;
       }
       if (wsOpen && now - lastSent > 200 &&
@@ -3482,8 +3577,8 @@ function frame(now) {
       if (me.moving) {
         me.dir = Math.abs(v.x) > Math.abs(v.y) ? (v.x > 0 ? 'right' : 'left') : (v.y > 0 ? 'down' : 'up');
         const nx = me.x + v.x * SPEED * dt, ny = me.y + v.y * SPEED * dt;
-        if (!M.hits(nx, me.y, 14)) me.x = nx;
-        if (!M.hits(me.x, ny, 14)) me.y = ny;
+        if (!outdoorHits(nx, me.y, 14, me.x, me.y)) me.x = nx;
+        if (!outdoorHits(me.x, ny, 14, me.x, me.y)) me.y = ny;
         me.walk += dt * 11;
       }
       // 位置同步约5Hz，仅移动时发（活动中不发，服务端忽略）
@@ -3552,13 +3647,19 @@ function frame(now) {
     litGlowQueue = []; // 本帧亮窗收集，夜色罩层之后重画
     drawGround(ctx, cam);
     drawFestival(ctx); // 节日彩旗横幅（非节日自动跳过）
-    // 深度排序：建筑/大门/设施/人物统一按基底 y 排序——站在楼北边被楼挡住，
-    // 站在楼南边在楼前（头顶与立面重叠是透视，脚下影子在墙外），不再穿模
+    // 深度排序：建筑/大门/设施/树木/人物统一按基底 y 排序——站在楼北边被楼挡住，
+    // 站在楼南边在楼前（头顶与立面重叠是透视，脚下影子在墙外），不再穿模；
+    // 树同理：人物在树北侧（y 更小）先画、被树冠挡住，南侧后画、在树前
     const outOthers = [...others.values()].filter(o => !o.scene || o.scene === 'outdoor');
     const players = [...outOthers, ...(entered ? [me] : [])];
+    const viewW = VW / cam.zoom, viewH = VH / cam.zoom; // 树木视口裁剪（树冠约 ±65 横、向上约 110）
+    const visibleTrees = trees.filter(t =>
+      t.x > cam.x - 70 && t.x < cam.x + viewW + 70 &&
+      t.y > cam.y - 20 && t.y < cam.y + viewH + 115);
     const sorted = M.BUILDINGS.map(b => ({ y: b.y + b.h, building: b }))
       .concat([{ y: 4298, gate: true }])
       .concat(players.map(p => ({ y: p.y, p })))
+      .concat(visibleTrees.map(t => ({ y: t.y, tree: t })))
       .concat([{ y: M.STATUE.baseY, statue: true }])
       .concat(M.PHONE_WALLS.map(w => ({ y: w.y + w.h, phoneWall: w })))
       .concat([{ y: M.AUTHOR_NPC.y, authorNpc: true }])
@@ -3576,18 +3677,23 @@ function frame(now) {
       else if (it.gaokaoSign) drawGaokaoSign(ctx, now);
       else if (it.fruitStalls) drawFruitStalls(ctx, now);
       else if (it.authorNpc) drawAuthorNpc(ctx, now);
+      else if (it.tree) drawTree(ctx, it.tree);
       else if (it.phoneWall) drawPhoneWall(ctx, it.phoneWall);
       else drawPlayer(ctx, it.p, it.p === me);
     });
-    // 亮窗重画的前景遮挡盒：人物（含名字牌/气泡）与楼前设施，frontY 为其基底
-    glowOccluders = players.map(p => ({ x: p.x - 92, y: p.y - 178, w: 184, h: 188, frontY: p.y }))
+    // 亮窗重画的前景遮挡盒：人物按身体/名字牌/气泡实际矩形拆（见 playerGlowOccluders），
+    // 楼前设施用其实际占地，frontY 为其基底；重画时只挖掉重叠部分，不整窗变黑
+    glowOccluders = players.flatMap(p => playerGlowOccluders(ctx, p))
       .concat([
         { x: M.GAOKAO_SIGN.cx - 74, y: M.GAOKAO_SIGN.baseY - 178, w: 148, h: 178, frontY: M.GAOKAO_SIGN.baseY },
         { x: M.STATUE.cx - 60, y: M.STATUE.baseY - 196, w: 120, h: 196, frontY: M.STATUE.baseY },
         { x: M.FRUIT_STALLS.x, y: M.FRUIT_STALLS.y - 34, w: M.FRUIT_STALLS.w, h: M.FRUIT_STALLS.h + 34, frontY: M.FRUIT_STALLS.y + M.FRUIT_STALLS.h },
         { x: M.AUTHOR_NPC.x - 80, y: M.AUTHOR_NPC.y - 156, w: 160, h: 164, frontY: M.AUTHOR_NPC.y }
       ])
-      .concat(M.PHONE_WALLS.map(w => ({ x: w.x, y: w.y, w: w.w, h: w.h, frontY: w.y + w.h })));
+      .concat(M.PHONE_WALLS.map(w => ({ x: w.x, y: w.y, w: w.w, h: w.h, frontY: w.y + w.h })))
+      // 楼前（基底 y 更大）的树冠同样挡亮窗重画；楼后的树不挡（frontY 判断）
+      .concat(visibleTrees.map(t => ({ x: t.x - 44 * t.s, y: t.y - 70 * t.s,
+        w: 88 * t.s, h: 80 * t.s, frontY: t.y })));
     actBalls.forEach(b => drawBall(ctx, b));
     drawLamps(ctx, cam, curDark); // 夜晚路灯光晕
     if (entered) drawMinimap();
