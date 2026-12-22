@@ -78,7 +78,7 @@ const me = { id: null, secret: sessionStorage.getItem('campus_secret') || '',
   x: M.SPAWN.x, y: M.SPAWN.y, dir: 'down', walk: 0, moving: false };
 const others = new Map(); // id -> {.., tx, ty 目标位置用于插值}
 let notes = [], onlineCount = 0, entered = false;
-const SPEED = 205; // px/s，适中
+const SPEED = 246; // px/s，地图放大1.45倍后略调快（原205 x1.2），免得走太慢
 
 /* ---------- 输入：键盘 + 摇杆 ---------- */
 const keys = {};
@@ -119,14 +119,14 @@ function inputVec() {
 const trees = [];
 (function () { // 确定性伪随机树木，避开建筑/跑道/主路
   let seed = 42; const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
-  for (let i = 0; i < 260 && trees.length < 90; i++) {
-    const x = 90 + rnd() * (M.WORLD.w - 180), y = 90 + rnd() * (M.WORLD.h - 180);
+  for (let i = 0; i < 700 && trees.length < 150; i++) { // 地图变大，树也多些
+    const x = 130 + rnd() * (M.WORLD.w - 260), y = 130 + rnd() * (M.WORLD.h - 260);
     const inTrack = ((x - M.TRACK.cx) / (M.TRACK.rx + 40)) ** 2 + ((y - M.TRACK.cy) / (M.TRACK.ry + 40)) ** 2 < 1;
-    const onRoad = Math.abs(x - 1100) < 110 || Math.abs(y - 1115) < 55;
+    const onRoad = Math.abs(x - 1100 * M.SCALE) < 160 || Math.abs(y - 1115 * M.SCALE) < 80;
     const st = M.STATUE;
     const nearStatue = Math.abs(x - st.cx) < 120 && y > st.baseY - 210 && y < st.baseY + 50;
-    const inSports = (x > 1440 && x < 2160 && y > 280 && y < 930) || // 篮球场+乒乓球桌区+绿化带
-                     (Math.abs(x - M.BADMINTON.cx) < 290 && Math.abs(y - M.BADMINTON.cy) < 180);
+    const inSports = (x > 1440 * M.SCALE && x < M.WORLD.w - 40 && y > 280 * M.SCALE && y < 930 * M.SCALE) || // 篮球场+乒乓球桌区+绿化带
+                     (Math.abs(x - M.BADMINTON.cx) < 340 && Math.abs(y - M.BADMINTON.cy) < 210);
     if (inTrack || onRoad || nearStatue || inSports || M.hits(x, y, 26)) continue;
     trees.push({ x, y, s: .8 + rnd() * .7 });
   }
@@ -282,8 +282,8 @@ function drawStatue(g) {
   g.fillRect(cx - 4, fy - 78, 8, 2); // 嘴
 }
 function drawGate(g) {
-  const gx = 1100, gy = 2956;
-  g.fillStyle = '#5b5f66'; g.fillRect(56, gy - 6, M.WORLD.w - 112, 12);  // 南围墙线
+  const gx = Math.round(1100 * M.SCALE), gy = Math.round(2956 * M.SCALE);
+  g.fillStyle = '#5b5f66'; g.fillRect(Math.round(56 * M.SCALE), gy - 6, M.WORLD.w - Math.round(112 * M.SCALE), 12);  // 南围墙线
   g.fillStyle = '#e8dcc0'; g.fillRect(gx - 26, gy - 96, 52, 104);        // 米黄石柱
   g.fillStyle = '#cbbd97'; g.fillRect(gx - 26, gy - 96, 52, 10);
   g.fillStyle = '#4a3b28'; g.font = 'bold 21px "KaiTi","STKaiti",serif';
@@ -307,25 +307,27 @@ function drawGround(g, cam) {
     for (let ty = Math.floor(y0 / T); ty * T < y1; ty++)
       if ((tx + ty) % 2 === 0) g.fillRect(tx * T, ty * T, T, T);
   // 道路与广场
+  const P = v => Math.round(v * M.SCALE); // 放大前设计坐标 -> 实际坐标
   g.fillStyle = '#ddd3b8';
-  g.fillRect(1016, 1060, 168, 1900);          // 中轴大道（南区到分隔带）
-  g.fillRect(56, 1078, M.WORLD.w - 112, 74);  // 东西向分隔带道路
-  g.fillRect(56, 1820, 1250, 66);             // 食堂南东西路
-  g.fillStyle = '#8d9299'; g.fillRect(560, 2270, 1080, 660); // 主楼前广场沥青
+  g.fillRect(P(1100) - 114, P(1060), 228, P(1900));        // 中轴大道（南区到分隔带，加宽）
+  g.fillRect(P(56), P(1078), M.WORLD.w - P(112), 96);      // 东西向分隔带道路
+  g.fillRect(P(56), P(1820), P(1250), 86);                 // 食堂南东西路
+  g.fillStyle = '#8d9299'; g.fillRect(P(560), P(2270), P(1080), P(660)); // 主楼前广场沥青
   g.strokeStyle = 'rgba(255,255,255,.65)'; g.lineWidth = 4;
-  for (let i = 0; i < 5; i++) { g.beginPath(); g.moveTo(600, 2380 + i * 120); g.lineTo(1600, 2380 + i * 120); g.stroke(); }
+  for (let i = 0; i < 5; i++) { g.beginPath(); g.moveTo(P(600), P(2380) + i * P(120)); g.lineTo(P(1600), P(2380) + i * P(120)); g.stroke(); }
   // 操场：红跑道 + 绿条纹足球场
   const tr = M.TRACK;
   g.fillStyle = '#b23a2a'; g.beginPath(); g.ellipse(tr.cx, tr.cy, tr.rx, tr.ry, 0, 0, 7); g.fill();
   g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = 3;
   for (let i = 1; i <= 4; i++) { g.beginPath(); g.ellipse(tr.cx, tr.cy, tr.rx - i * 26, tr.ry - i * 26, 0, 0, 7); g.stroke(); }
   g.save(); g.beginPath(); g.ellipse(tr.cx, tr.cy, tr.rx - 130, tr.ry - 130, 0, 0, 7); g.clip();
-  for (let i = 0; i < 12; i++) { g.fillStyle = i % 2 ? '#5da24c' : '#67b054'; g.fillRect(tr.cx - tr.rx + i * 140, tr.cy - tr.ry, 140, tr.ry * 2); }
+  const stripeW = tr.rx * 2 / 12;
+  for (let i = 0; i < 12; i++) { g.fillStyle = i % 2 ? '#5da24c' : '#67b054'; g.fillRect(tr.cx - tr.rx + i * stripeW, tr.cy - tr.ry, stripeW, tr.ry * 2); }
   g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 4;
-  g.strokeRect(tr.cx - 520, tr.cy - 150, 1040, 300);
-  g.beginPath(); g.moveTo(tr.cx, tr.cy - 150); g.lineTo(tr.cx, tr.cy + 150); g.stroke();
-  g.beginPath(); g.arc(tr.cx, tr.cy, 62, 0, 7); g.stroke(); g.restore();
-  g.fillStyle = '#fff'; g.fillRect(tr.cx - 540, tr.cy - 34, 10, 68); g.fillRect(tr.cx + 530, tr.cy - 34, 10, 68); // 球门
+  g.strokeRect(tr.cx - 680, tr.cy - 190, 1360, 380);
+  g.beginPath(); g.moveTo(tr.cx, tr.cy - 190); g.lineTo(tr.cx, tr.cy + 190); g.stroke();
+  g.beginPath(); g.arc(tr.cx, tr.cy, 78, 0, 7); g.stroke(); g.restore();
+  g.fillStyle = '#fff'; g.fillRect(tr.cx - 700, tr.cy - 40, 10, 80); g.fillRect(tr.cx + 690, tr.cy - 40, 10, 80); // 球门
   // 篮球场：绿地红边多块
   const ct = M.COURTS;
   for (let r = 0; r < 3; r++) {
@@ -335,7 +337,7 @@ function drawGround(g, cam) {
     g.strokeStyle = '#fff'; g.lineWidth = 3;
     g.strokeRect(ct.x + 14, cy + 14, ct.w - 28, ct.h / 3 - 36);
     g.beginPath(); g.arc(ct.x + ct.w / 2, cy + ct.h / 6 - 4, 30, 0, 7); g.stroke();
-    g.fillStyle = '#e8e8e8'; g.fillRect(ct.x + 30, cy + ct.h / 6 - 16, 6, 32); g.fillRect(ct.x + ct.w - 36, cy + ct.h / 6 - 16, 6, 32);
+    g.fillStyle = '#e8e8e8'; g.fillRect(ct.x + 46, cy + ct.h / 6 - 16, 6, 32); g.fillRect(ct.x + ct.w - 52, cy + ct.h / 6 - 16, 6, 32);
   }
   label(g, '操场', tr.cx, tr.cy - tr.ry + 40);
   label(g, '篮球场', ct.x + ct.w / 2, ct.y - 26);
@@ -353,9 +355,11 @@ function drawGround(g, cam) {
   g.fillRect(bd.cx - 5, bd.cy - 122, 10, 16); g.fillRect(bd.cx - 5, bd.cy + 106, 10, 16); // 网柱
   label(g, '羽毛球', bd.cx, bd.cy - 142);
   // 乒乓球桌区：浅色硬化地面 + 12 张浅灰石质球台
-  g.fillStyle = '#d8d2c2'; g.fillRect(1462, 802, 688, 88);
+  const ttX0 = Math.min(...M.TT_TABLES.map(t => t.cx)) - 96, ttX1 = Math.max(...M.TT_TABLES.map(t => t.cx)) + 96;
+  const ttY0 = Math.min(...M.TT_TABLES.map(t => t.cy)) - 32, ttY1 = Math.max(...M.TT_TABLES.map(t => t.cy)) + 32;
+  g.fillStyle = '#d8d2c2'; g.fillRect(ttX0, ttY0, ttX1 - ttX0, ttY1 - ttY0);
   g.strokeStyle = 'rgba(150,142,120,.5)'; g.lineWidth = 2;
-  for (let gx = 1462; gx <= 2150; gx += 86) { g.beginPath(); g.moveTo(gx, 802); g.lineTo(gx, 890); g.stroke(); }
+  for (let gx = ttX0; gx <= ttX1; gx += 125) { g.beginPath(); g.moveTo(gx, ttY0); g.lineTo(gx, ttY1); g.stroke(); }
   M.TT_TABLES.forEach(t => {
     g.fillStyle = 'rgba(0,0,0,.22)'; g.fillRect(t.x + 4, t.y + 6, t.w, t.h);
     g.fillStyle = '#9a9a94'; // 石质桌腿
@@ -370,7 +374,7 @@ function drawGround(g, cam) {
     g.fillStyle = '#3c4a42'; g.fillRect(t.cx - 2, t.y - 4, 4, t.h + 8); // 中网
     g.fillStyle = '#222'; g.fillRect(t.cx - 3, t.y - 6, 6, 5); g.fillRect(t.cx - 3, t.y + t.h + 1, 6, 5);
   });
-  label(g, '乒乓球桌', 1560, 782);
+  label(g, '乒乓球桌', ttX0 + 110, ttY0 - 26);
   // 长绿化带：与老师宿舍等长，灌木绿篱 + 两条小路缺口
   const gb = M.GREENBELT;
   g.fillStyle = '#4e8f3f'; g.fillRect(gb.x, gb.y, gb.w, gb.h);
@@ -385,11 +389,15 @@ function drawGround(g, cam) {
       g.beginPath(); g.arc(bx + 3, gb.y + 8 + off, 4.5, 0, 7); g.fill();
     }
   });
-  g.fillStyle = '#ddd3b8'; // 小路缺口
-  g.fillRect(1680, gb.y - 2, 44, gb.h + 4); g.fillRect(1880, gb.y - 2, 44, gb.h + 4);
+  g.fillStyle = '#ddd3b8'; // 小路缺口（segments 之间的空档）
+  for (let i = 0; i + 1 < gb.segments.length; i++) {
+    const gx0 = gb.segments[i].x + gb.segments[i].w, gx1 = gb.segments[i + 1].x;
+    g.fillRect(gx0, gb.y - 2, gx1 - gx0, gb.h + 4);
+  }
   // 围墙
   g.strokeStyle = '#9a8f78'; g.lineWidth = 12;
-  g.strokeRect(50, 50, M.WORLD.w - 100, M.WORLD.h - 100);
+  const inset = Math.round(50 * M.SCALE);
+  g.strokeRect(inset, inset, M.WORLD.w - inset * 2, M.WORLD.h - inset * 2);
   // 树
   trees.forEach(t => {
     if (t.x < x0 - 60 || t.x > x1 + 60 || t.y < y0 - 60 || t.y > y1 + 60) return;
@@ -518,7 +526,7 @@ function rallyAnim(a, z, t) {
         P[to].y = baseY + (i + 1 < hits ? yOff[i + 1] : yOff[i]) * .55;
         const x0 = z.cx + (from === 0 ? -half + 8 : half - 8);
         let x1 = z.cx + (to === 0 ? -half + 8 : half - 8);
-        if (lastMiss && missFly) x1 = z.cx + (to === 0 ? -half - 84 : half + 84); // 打飞
+        if (lastMiss && missFly) x1 = z.cx + (to === 0 ? -half - (tt ? 62 : 84) : half + (tt ? 62 : 84)); // 打飞
         if (lastMiss && !missFly) x1 = z.cx + (from === 0 ? -14 : 14);            // 下网
         const bx = lerp(x0, x1, f), by = lerp(z.cy + (i ? yOff[i - 1] : 0), z.cy + yOff[i], f);
         let bz;
@@ -540,7 +548,7 @@ function rallyAnim(a, z, t) {
         const ft = t - rallyDur;
         const from = (startSide + hits - 1) % 2, to = 1 - from;
         const fetcher = missFly ? to : from;
-        const restX = missFly ? z.cx + (to === 0 ? -half - 84 : half + 84)
+        const restX = missFly ? z.cx + (to === 0 ? -half - (tt ? 62 : 84) : half + (tt ? 62 : 84))
                               : z.cx + (from === 0 ? -16 : 16);
         const restY = z.cy + yOff[hits - 1] + (tt ? 14 : 26);
         const home = { x: z.cx + (fetcher === 0 ? -half : half), y: baseY };

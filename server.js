@@ -83,7 +83,7 @@ const server = http.createServer(async (req, res) => {
 const players = new Map();   // id -> player（含 secret，仅服务端）
 const bySecret = new Map();  // secret -> id（重连恢复身份）
 const chatHistory = [];      // 最近50条，仅内存
-const MAX_SPEED = 260;       // px/s 服务端上限（客户端205，留余量）
+const MAX_SPEED = 325;       // px/s 服务端上限（客户端246，留余量）
 const clean = (s, n) => String(s || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, n);
 // 留言图片：只接受 jpeg/png 的 data URL，长度上限约300KB 字符
 const validImage = u => typeof u === 'string' && u.length <= 300000 &&
@@ -206,7 +206,7 @@ wss.on('connection', ws => {
         const x = Number(m.x), y = Number(m.y);
         actLeave(me, true);
         if (z && isFinite(x) && isFinite(y) && !M.hits(x, y, 14) &&
-            Math.hypot(x - z.cx, y - z.cy) < 420) { me.x = x; me.y = y; }
+            Math.hypot(x - z.cx, y - z.cy) < 520) { me.x = x; me.y = y; }
         me.moving = false; me.lastPosAt = Date.now();
         dirty.add(me.id);
         send({ type: 'activity_left', x: Math.round(me.x), y: Math.round(me.y) });
