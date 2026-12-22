@@ -173,9 +173,11 @@ function drawBuilding(g, b) {
       g.fillStyle = (curDark > .3 && (r * 7 + c * 3 + b.x) % 3 !== 0) ? '#ffd98a' : '#33506e';
       g.fillRect(wx, wy, 22, Math.min(15, (fh - 14) / b.floors));
     }
-  // 门
-  g.fillStyle = '#5a3d28'; g.fillRect(b.x + b.w / 2 - 17, b.y + b.h - 34, 34, 34);
-  g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(b.x + b.w / 2 - 24, b.y + b.h - 40, 48, 7);
+  // 门（厕所走男女双门，见 drawEntranceDoors，不画南立面中门）
+  if (b.id.indexOf('wc-') !== 0) {
+    g.fillStyle = '#5a3d28'; g.fillRect(b.x + b.w / 2 - 17, b.y + b.h - 34, 34, 34);
+    g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(b.x + b.w / 2 - 24, b.y + b.h - 40, 48, 7);
+  }
   if (b.labels) b.labels.forEach(L => label(g, L.text, b.x + b.w * L.fx, b.y + 34));
   else if (b.label) label(g, b.label, b.x + b.w / 2, b.y + b.h / 2, b.vertical);
 }
@@ -1067,6 +1069,27 @@ function drawEntranceDoors(g) {
   M.ENTRANCES.forEach(e => {
     const near = entered && me.scene === 'outdoor' &&
       Math.hypot(me.x - e.doorX, me.y - e.doorY) <= 120;
+    if (e.side === 'north') { // 栅栏带内厕所朝北门：门板在北立面内侧，牌挂门旁屋顶上
+      g.fillStyle = near ? '#8a5a2e' : '#5a3d28';
+      g.fillRect(e.doorX - 19, e.doorY, 38, 38);
+      g.fillStyle = 'rgba(255,255,255,.16)'; g.fillRect(e.doorX - 19, e.doorY, 38, 6);
+      g.fillStyle = '#e8b93c'; g.beginPath();
+      g.arc(e.doorX + 11, e.doorY + 20, 3.4, 0, 7); g.fill();
+      g.fillStyle = 'rgba(90,70,50,.5)'; // 门前台阶（北道栅栏一侧）
+      g.fillRect(e.doorX - 30, e.doorY - 12, 60, 12);
+      const sx = e.doorX + 42, sy = e.doorY + 19; // 标识牌
+      g.fillStyle = e.sign === '男' ? '#2e6fb0' : '#c05a7a';
+      roundRect(g, sx - 17, sy - 17, 34, 34, 7); g.fill();
+      g.strokeStyle = '#ffffff'; g.lineWidth = 2.4;
+      roundRect(g, sx - 17, sy - 17, 34, 34, 7); g.stroke();
+      g.fillStyle = '#fff'; g.font = 'bold 21px "PingFang SC","Microsoft YaHei",sans-serif';
+      g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(e.sign, sx, sy + 1);
+      if (near) {
+        g.strokeStyle = 'rgba(255,210,63,.9)'; g.lineWidth = 3;
+        roundRect(g, e.doorX - 24, e.doorY - 5, 48, 48, 7); g.stroke();
+      }
+      return;
+    }
     if (e.side) { // 厕所侧门（朝校园一侧立面）：男北女南，门旁挂「男/女」牌
       const out = e.side === 'east' ? 1 : -1; // 朝外方向
       const px = out > 0 ? e.doorX - 34 : e.doorX; // 门板在立面内侧

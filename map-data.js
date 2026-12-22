@@ -41,6 +41,10 @@
     // 南区西北：食堂（红顶）+ 超市
     building({ id:'canteen', label:'食堂', cx:415, cy:1560, w:470, h:400, floors:2, roof:'#c0452f', facade:'#f7e8d4' }),
     building({ id:'market', label:'超市', cx:845, cy:1354, w:290, h:132, floors:1, roof:'#1f8a80', facade:'#f3e6cf' }),
+    // 双道栅栏封闭带东段里的厕所（卫星图红顶小楼）：长楼宿舍楼南边、超市北边，
+    // 贴北道栅栏内侧 (实际 x900-1280, y1568-1672)，男女入口朝北开在
+    // 北道栅栏与长楼之间的走廊一侧；门位避开长楼教学楼/宿舍楼门 (x736/1314)
+    building({ id:'wc-mid', label:'厕所', cx:752, cy:1117, w:352, h:96, floors:1, roof:'#b84a38', facade:'#eef0ea' }),
     // 食堂南边：洗澡间·水房（卫星图：食堂与西南教学楼之间，西邻厕所）
     building({ id:'bathhouse', label:'洗澡间·水房', cx:415, cy:1955, w:430, h:125, floors:1, roof:'#3d8fa8', facade:'#eef4f2' }),
     // 西墙长条厕所
@@ -144,10 +148,12 @@
 
   /* 铁栅栏（用户附图纠正：没有开口，黑线怎么画就怎么做）：
      两道平行的东西向栅栏形成一个长条封闭带——北道在连通长楼南侧空地
-     (y=1580，长楼南缘1511以南)，南道在超市北侧 (y=1820，超市北缘1892以北)，
+     (y=1557，长楼南缘1511以南、门前留39px走廊)，南道在超市北侧
+     (y=1847，超市北缘1892以北、留38px通道)，两道间距290（用户要求空地大些，
+     长楼南缘到超市北缘总共381，再宽就会堵门），
      两道东端在中轴大道西缘 (x=1481) 连起来封口，西端都接到西墙。
      南北通行绕东边中轴大道走。 */
-  var FENCE = { x1: 70, x2: px(1100) - 114, yNorth: 1580, ySouth: 1820, segments: [] };
+  var FENCE = { x1: 70, x2: px(1100) - 114, yNorth: 1557, ySouth: 1847, segments: [] };
   FENCE.segments.push(
     { x: FENCE.x1, y: FENCE.yNorth - 7, w: FENCE.x2 - FENCE.x1, h: 14 }, // 北道
     { x: FENCE.x1, y: FENCE.ySouth - 7, w: FENCE.x2 - FENCE.x1, h: 14 }, // 南道
@@ -410,6 +416,15 @@
         doorX: Math.round(b.x + b.w * 0.24), doorY: b.y + b.h });
       ENTRANCES.push({ id:'dorm-link', building:b.id, label:'宿舍楼', type:'dorm8',
         doorX: Math.round(b.x + b.w * 0.74), doorY: b.y + b.h });
+      return;
+    }
+    if (b.id === 'wc-mid') {
+      // 栅栏带内厕所：男女入口朝北（北立面西段男厕、东段女厕），
+      // 玩家站在北道栅栏与长楼之间走廊里进门，场景互不相通
+      ENTRANCES.push({ id:b.id + '-male', building:b.id, label:'男厕所', type:'toilet-m',
+        doorX: Math.round(b.x + b.w * 0.27), doorY: b.y, side:'north', sign:'男' });
+      ENTRANCES.push({ id:b.id + '-female', building:b.id, label:'女厕所', type:'toilet-f',
+        doorX: Math.round(b.x + b.w * 0.73), doorY: b.y, side:'north', sign:'女' });
       return;
     }
     if (b.id.indexOf('wc-') === 0) {
