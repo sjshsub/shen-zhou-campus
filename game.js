@@ -180,6 +180,44 @@ function roundRect(g, x, y, w, h, r) {
   g.arcTo(x, y, x + w, y, r); g.closePath();
 }
 /* ---------- 视觉精修工具：颜色明暗 / 渐变 / 柔和阴影 / 玻璃窗 ---------- */
+/* 冬至活动：食堂免费吃饺子（仅冬至当天，按上海日期）
+   冬至日在 12月21/22日之间浮动，下表为 2024-2032 年上海日期的冬至日；
+   表外年份近似按 12月22日判断。 */
+const DONGZHI_DAY = { 2024:21, 2025:21, 2026:22, 2027:22, 2028:21, 2029:21, 2030:22, 2031:22, 2032:21 };
+function isDongzhi() {
+  const d = shanghaiDate();
+  return d.m === 12 && d.day === (DONGZHI_DAY[d.y] || 22);
+}
+const DONGZHI_AUNT_LINES = ['冬至快乐，饺子免费！🥟', '同学来吃饺子，不要钱！',
+  '冬至不吃饺子，冻掉耳朵没人管！', '热乎饺子管够，慢慢吃！'];
+function drawDongzhiCanteenBanner(g, now) {
+  if (!isDongzhi()) return;
+  const b = M.BUILDINGS.find(x => x.id === 'canteen');
+  if (!b) return;
+  const bx = b.x + b.w / 2, by = b.y + b.h - 86 + Math.sin(now / 900) * 1.5; // 门楣上方横幅，轻晃
+  const bw = Math.min(460, b.w - 24), bh = 46;
+  g.strokeStyle = 'rgba(60,40,20,.75)'; g.lineWidth = 2.4; // 吊绳
+  g.beginPath();
+  g.moveTo(bx - bw / 2 + 14, by - bh / 2); g.lineTo(bx - bw / 2 + 14, by - bh / 2 - 16);
+  g.moveTo(bx + bw / 2 - 14, by - bh / 2); g.lineTo(bx + bw / 2 - 14, by - bh / 2 - 16);
+  g.stroke();
+  g.fillStyle = 'rgba(0,0,0,.22)'; roundRect(g, bx - bw / 2 + 3, by - bh / 2 + 5, bw, bh, 10); g.fill();
+  gradRect(g, bx - bw / 2, by - bh / 2, bw, bh, '#d93a2b', '#a81f14');
+  g.strokeStyle = '#f1c40f'; g.lineWidth = 3.4; roundRect(g, bx - bw / 2, by - bh / 2, bw, bh, 10); g.stroke();
+  g.fillStyle = '#fff8e1'; g.font = 'bold 30px "PingFang SC","Microsoft YaHei",sans-serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('🥟 冬至免费吃饺子 🥟', bx, by + 2);
+  // 两端小红灯笼
+  [-1, 1].forEach(side => {
+    const lx = bx + side * (bw / 2 + 4), ly = by + 8 + Math.sin(now / 700 + side) * 2;
+    g.strokeStyle = 'rgba(60,40,20,.8)'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(lx, by - bh / 2 - 14); g.lineTo(lx, ly - 14); g.stroke();
+    g.fillStyle = '#e0342c'; g.beginPath(); g.ellipse(lx, ly, 13, 15, 0, 0, 7); g.fill();
+    g.fillStyle = '#f1c40f'; g.fillRect(lx - 6, ly - 17, 12, 4); g.fillRect(lx - 6, ly + 13, 12, 4);
+    g.strokeStyle = '#f1c40f'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(lx, ly + 17); g.lineTo(lx, ly + 27); g.stroke();
+  });
+}
 function shade(hex, f) { // f>0 变亮 <0 变暗，hex 须为 #rrggbb
   const n = parseInt(hex.slice(1), 16);
   let r = n >> 16 & 255, g = n >> 8 & 255, b = n & 255;
@@ -668,6 +706,135 @@ function drawGaokaoSign(g, now) {
   g.fillText(info.days === 0 ? '今天高考 · 高考必胜！' : info.year + '年6月7日 · 高考必胜', cx, gy2 + 52);
   g.restore();
 }
+
+/* 水果窗口 x5（超市西边）：平时只开靠近超市的两个（东边2个），其余拉
+   卷帘；下雨天（真实天气毛毛雨/雨/雷阵雨）有时候不开——按上海日期
+   确定性抽签（全员同一天看到的一样）：约四成全关、约三成只开最东边
+   一个、约三成照常开两个，关着的挂「雨天休息」牌。 */
+function fruitRainKind() {
+  const k = wxKind(weather && weather.code != null ? weather.code : 1);
+  return k === 'drizzle' || k === 'rain' || k === 'thunder';
+}
+function fruitStallOpen(i) { // i=0..4，西到东
+  if (i < 3) return false;                       // 平时只开靠超市的两个
+  if (!fruitRainKind()) return true;
+  const { y, m, day } = shanghaiDate();          // 雨天抽签：日期种子，全员一致
+  let seed = (y * 372 + m * 31 + day) * 2654435761 >>> 0;
+  seed ^= seed >> 13; seed = seed * 1274126177 >>> 0; seed ^= seed >> 16;
+  const r = seed % 10;
+  if (r < 4) return false;                       // 全关，雨天休息
+  if (r < 7) return i === 4;                     // 只开最靠超市的一个
+  return true;                                   // 照常开两个
+}
+let fruitVendorSay = null; // {i,text,at} 买完水果摊主回话气泡
+const FRUIT_PILES = [ // 每窗水果堆配色（苹果/香蕉/西瓜/橘子/葡萄轮换）
+  ['#e0342c', '#f28c28', '#3f9e4d'], ['#f6c945', '#e0342c', '#7b4ba8'],
+  ['#3f9e4d', '#f6c945', '#e0342c'], ['#f28c28', '#a8c256', '#e0342c'],
+  ['#7b4ba8', '#3f9e4d', '#f6c945']];
+function drawFruitStalls(g, now) {
+  const F = M.FRUIT_STALLS, raining = fruitRainKind();
+  g.save();
+  g.fillStyle = 'rgba(20,30,20,.2)'; // 地面阴影
+  g.beginPath(); g.ellipse(F.cx + 6, F.y + F.h + 8, F.w / 2, 14, 0, 0, 7); g.fill();
+  // 整排底座 + 顶部招牌
+  g.fillStyle = '#e8dcc4'; g.fillRect(F.x - 6, F.y + F.h - 10, F.w + 12, 12);
+  g.fillStyle = '#c9b48c'; g.fillRect(F.x - 6, F.y + F.h + 2, F.w + 12, 4);
+  const signW = 196, signX = F.cx - signW / 2, signY = F.y - 44;
+  g.fillStyle = '#8a5a33'; g.fillRect(F.x + 26, F.y - 14, 7, 16);
+  g.fillRect(F.x + F.w - 33, F.y - 14, 7, 16); // 招牌支柱
+  const sg = g.createLinearGradient(0, signY, 0, signY + 36);
+  sg.addColorStop(0, '#e4572e'); sg.addColorStop(1, '#c23b1d');
+  g.fillStyle = sg; roundRect(g, signX, signY, signW, 36, 10); g.fill();
+  g.strokeStyle = '#fff3df'; g.lineWidth = 2.4;
+  roundRect(g, signX + 3, signY + 3, signW - 6, 30, 8); g.stroke();
+  g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = '900 23px "PingFang SC","Microsoft YaHei",sans-serif';
+  g.fillText('🍎 水果窗口', F.cx, signY + 19);
+  F.stalls.forEach((st, i) => {
+    const open = fruitStallOpen(i), x = st.x, y = st.y, w = st.w, h = st.h;
+    // 窗框立柱 + 遮阳棚（红白条纹，开窗的更亮）
+    g.fillStyle = open ? '#a9713f' : '#8d7a5f';
+    g.fillRect(x, y + 8, 6, h - 8); g.fillRect(x + w - 6, y + 8, 6, h - 8);
+    for (let sIdx = 0; sIdx < 6; sIdx++) {
+      g.fillStyle = sIdx % 2 ? (open ? '#fff3df' : '#d8d2c4') : (open ? '#e4572e' : '#b09a86');
+      g.beginPath();
+      g.moveTo(x - 3 + sIdx * (w + 6) / 6, y + 12);
+      g.lineTo(x - 3 + (sIdx + 1) * (w + 6) / 6, y + 12);
+      g.lineTo(x + 2 + (sIdx + 1) * (w - 4) / 6, y - 4);
+      g.lineTo(x + 2 + sIdx * (w - 4) / 6, y - 4);
+      g.closePath(); g.fill();
+    }
+    if (open) {
+      // 开窗：暖光内堂 + 摊主 + 水果堆 + 柜台
+      const ig = g.createLinearGradient(0, y + 12, 0, y + h);
+      ig.addColorStop(0, '#ffe9bd'); ig.addColorStop(1, '#f7cf8e');
+      g.fillStyle = ig; g.fillRect(x + 6, y + 12, w - 12, h - 22);
+      const glow = .16 + .05 * Math.sin(now / 700 + i);
+      g.fillStyle = `rgba(255,190,90,${glow})`;
+      g.beginPath(); g.ellipse(st.cx, y + h + 4, 52, 15, 0, 0, 7); g.fill(); // 灯光洒到柜台前
+      g.fillStyle = '#ffd678'; g.beginPath(); g.arc(st.cx, y + 20, 5, 0, 7); g.fill(); // 吊灯
+      // 摊主（围裙，站在水果堆后，轻轻晃）
+      const sway = Math.sin(now / 900 + i * 2) * 1.6, vx = st.cx + sway, vy = y + 44;
+      g.fillStyle = '#3f7d5a'; roundRect(g, vx - 13, vy - 2, 26, 26, 7); g.fill(); // 衣
+      g.fillStyle = '#fff7e8'; roundRect(g, vx - 9, vy + 2, 18, 22, 5); g.fill();  // 围裙
+      g.fillStyle = '#f2c79b'; g.beginPath(); g.arc(vx, vy - 12, 11, 0, 7); g.fill(); // 脸
+      g.fillStyle = '#4a3220'; g.beginPath(); g.arc(vx, vy - 16, 11, Math.PI, 0); g.fill(); // 头发
+      g.fillStyle = '#e4572e'; g.fillRect(vx - 11, vy - 19, 22, 5); // 帽檐
+      g.fillStyle = '#333'; g.fillRect(vx - 5, vy - 13, 2.4, 2.4); g.fillRect(vx + 3, vy - 13, 2.4, 2.4);
+      g.strokeStyle = '#b06a3b'; g.lineWidth = 1.8;
+      g.beginPath(); g.arc(vx, vy - 8, 4.5, .15 * Math.PI, .85 * Math.PI); g.stroke(); // 笑
+      // 柜台 + 三堆水果
+      g.fillStyle = '#a9713f'; g.fillRect(x + 3, y + h - 24, w - 6, 15);
+      g.fillStyle = '#c98d54'; g.fillRect(x + 3, y + h - 24, w - 6, 5);
+      FRUIT_PILES[i].forEach((col, pi) => {
+        const px0 = x + 18 + pi * 24, py0 = y + h - 27;
+        g.fillStyle = '#7a4a26'; g.fillRect(px0 - 11, py0 + 2, 22, 6); // 果筐
+        [[-6, 0], [0, -3], [6, 0], [-3, -7], [3, -7], [0, -11]].forEach(([dx, dy]) => {
+          g.fillStyle = col; g.beginPath(); g.arc(px0 + dx, py0 + dy, 5.2, 0, 7); g.fill();
+          g.fillStyle = 'rgba(255,255,255,.45)';
+          g.beginPath(); g.arc(px0 + dx - 1.8, py0 + dy - 1.8, 1.6, 0, 7); g.fill();
+        });
+      });
+      g.fillStyle = '#fff'; roundRect(g, st.cx - 17, y + 24, 34, 15, 4); g.fill(); // 价签
+      g.fillStyle = '#c23b1d'; g.font = 'bold 11px sans-serif';
+      g.fillText(['苹果', '香蕉', '西瓜', '橘子', '葡萄'][i], st.cx, y + 32);
+      if (fruitVendorSay && fruitVendorSay.i === i && now - fruitVendorSay.at < 3600) {
+        g.font = '15px "PingFang SC","Microsoft YaHei",sans-serif';
+        const tw = g.measureText(fruitVendorSay.text).width + 20;
+        g.fillStyle = 'rgba(255,255,255,.97)';
+        roundRect(g, st.cx - tw / 2, y - 66, tw, 30, 10); g.fill();
+        g.beginPath(); g.moveTo(st.cx - 6, y - 37); g.lineTo(st.cx + 6, y - 37);
+        g.lineTo(st.cx, y - 28); g.closePath(); g.fill();
+        g.fillStyle = '#26303a'; g.fillText(fruitVendorSay.text, st.cx, y - 50);
+      }
+    } else {
+      // 关窗：卷帘门 + 牌子
+      g.fillStyle = '#9aa3ab'; g.fillRect(x + 6, y + 12, w - 12, h - 22);
+      g.strokeStyle = 'rgba(60,70,80,.45)'; g.lineWidth = 2;
+      for (let ly = y + 20; ly < y + h - 12; ly += 8) {
+        g.beginPath(); g.moveTo(x + 6, ly); g.lineTo(x + w - 6, ly); g.stroke();
+      }
+      g.fillStyle = '#6e777f'; g.fillRect(x + 6, y + h - 16, w - 12, 6); // 卷帘底边
+      g.fillStyle = '#fff7e8'; roundRect(g, st.cx - 30, y + 34, 60, 24, 5); g.fill();
+      g.strokeStyle = '#c9b48c'; g.lineWidth = 1.6;
+      roundRect(g, st.cx - 30, y + 34, 60, 24, 5); g.stroke();
+      g.fillStyle = '#7a5a33'; g.font = 'bold 14px "PingFang SC","Microsoft YaHei",sans-serif';
+      g.fillText(raining && i >= 3 ? '雨天休息' : '暂未开放', st.cx, y + 47);
+    }
+  });
+  g.restore();
+}
+function nearFruitStall() { // 走近开着的窗口才可买（返回该窗口，否则 null）
+  if (!entered || me.scene !== 'outdoor') return null;
+  let best = null, bestD = 1e9;
+  M.FRUIT_STALLS.stalls.forEach((st, i) => {
+    if (!fruitStallOpen(i)) return;
+    const d = Math.hypot(me.x - st.cx, me.y - (st.y + st.h + 26));
+    if (d < bestD) { bestD = d; best = st; }
+  });
+  return bestD <= M.FRUIT_STALLS.radius ? best : null;
+}
+
 function nearGaokaoSign() {
   return entered && me.scene === 'outdoor' &&
     Math.hypot(me.x - M.GAOKAO_SIGN.cx, me.y - (M.GAOKAO_SIGN.baseY - 39)) <= M.GAOKAO_SIGN.radius;
@@ -1212,6 +1379,13 @@ function drawPlayer(g, p, isMe) {
     g.fillStyle = '#26303a';
     shown.forEach((t, i) => g.fillText(t, bubX, bubY + 18 + i * 22));
   }
+  if (p.fruitIcon && Date.now() - (p.fruitAt || 0) < 4200) { // 刚买的水果头顶冒
+    const fa = (Date.now() - p.fruitAt) / 4200;
+    g.font = '34px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.globalAlpha = fa > .8 ? (1 - fa) / .2 : 1;
+    g.fillText(p.fruitIcon, p.x + 36, p.y - 96 - Math.sin(fa * Math.PI) * 12);
+    g.globalAlpha = 1;
+  }
   if (p.phone) { // 正在打电话：头顶 📞 上下浮动，别人能看见
     g.font = '30px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText('📞', p.x + 36, p.y - 92 - Math.abs(Math.sin(Date.now() / 320)) * 7);
@@ -1403,7 +1577,7 @@ function drawNPC(g, n, now) {
   roundRect(g, n.x - tw / 2, tagY, tw, 26, 8); g.fill();
   g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillText(n.name, n.x, tagY + 14);
-  const lines = n.lines || [];
+  const lines = (n.role === 'aunt' && isDongzhi()) ? DONGZHI_AUNT_LINES : (n.lines || []);
   if (lines.length) {
     const line = lines[Math.floor(now / (n.role === 'teacher' && window.__inClass ? 2300 : 4200) + n.x) % lines.length];
     g.font = '16px "PingFang SC","Microsoft YaHei",sans-serif';
@@ -1509,9 +1683,44 @@ function drawFurniture(g, f) {
       R(f.x, f.y, f.w, f.h, '#c9bfa5'); R(f.x, f.y, f.w, 14, '#e8e0c8');
       if (f.windows) for (let i = 0; i < f.windows; i++) {
         const wx = f.x + (i + .5) * f.w / f.windows;
-        R(wx - 62, f.y + 22, 124, 44, 'rgba(170,215,230,.75)');          // 打饭玻璃窗
-        g.strokeStyle = '#8a94a0'; g.lineWidth = 3; g.strokeRect(wx - 62, f.y + 22, 124, 44);
-        for (let j = 0; j < 3; j++) {                                     // 菜盘
+        const dumplingWin = isDongzhi() && i === 1; // 冬至：2号窗口是饺子窗口
+        R(wx - 62, f.y + 22, 124, 44, dumplingWin ? 'rgba(255,224,170,.92)' : 'rgba(170,215,230,.75)'); // 打饭玻璃窗
+        g.strokeStyle = dumplingWin ? '#c0392b' : '#8a94a0'; g.lineWidth = dumplingWin ? 4 : 3;
+        g.strokeRect(wx - 62, f.y + 22, 124, 44);
+        if (dumplingWin) {
+          // 竹蒸笼摞 + 盘里饺子
+          [-34, 6].forEach((ox, si) => {
+            for (let lv = 0; lv < 3; lv++) {
+              R(wx + ox, f.y + 52 - lv * 9, 34, 8, lv % 2 ? '#d9b878' : '#c9a55e');
+              g.strokeStyle = 'rgba(120,85,40,.55)'; g.lineWidth = 1.6;
+              g.strokeRect(wx + ox, f.y + 52 - lv * 9, 34, 8);
+            }
+            g.fillStyle = '#fff6e0'; // 笼盖上的饺子
+            for (let j = 0; j < 3; j++) {
+              g.beginPath(); g.ellipse(wx + ox + 8 + j * 10, f.y + 27, 5.5, 3.6, 0, Math.PI, 0); g.fill();
+            }
+          });
+          g.fillStyle = '#ffffff'; g.beginPath(); g.ellipse(wx + 44, f.y + 56, 15, 8, 0, 0, 7); g.fill(); // 一盘饺子
+          g.fillStyle = '#fff1d6';
+          for (let j = 0; j < 4; j++) {
+            g.beginPath(); g.ellipse(wx + 36 + (j % 2) * 15, f.y + 53 + Math.floor(j / 2) * 6, 6.5, 4, 0, Math.PI, 0); g.fill();
+          }
+          // 招牌
+          g.fillStyle = '#c0392b'; roundRect(g, wx - 78, f.y - 36, 156, 32, 8); g.fill();
+          g.strokeStyle = '#f1c40f'; g.lineWidth = 2.6; roundRect(g, wx - 78, f.y - 36, 156, 32, 8); g.stroke();
+          g.fillStyle = '#fff8e1'; g.font = 'bold 19px "PingFang SC","Microsoft YaHei",sans-serif';
+          g.textAlign = 'center'; g.textBaseline = 'middle';
+          g.fillText('🥟 饺子窗口 · 免费', wx, f.y - 19);
+          // 热气
+          g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 2.6;
+          for (let j = -1; j <= 1; j++) {
+            const ph = (Date.now() / 800 + j * .33) % 1;
+            g.beginPath();
+            g.moveTo(wx + j * 30, f.y + 18 - ph * 12);
+            g.quadraticCurveTo(wx + j * 30 + 6, f.y + 10 - ph * 12, wx + j * 30, f.y + 2 - ph * 12);
+            g.stroke();
+          }
+        } else for (let j = 0; j < 3; j++) {                              // 菜盘
           g.fillStyle = ['#c96a3a', '#5da24c', '#e8c85a'][(i + j) % 3];
           g.beginPath(); g.ellipse(wx - 36 + j * 36, f.y + 56, 14, 7, 0, 0, 7); g.fill();
         }
@@ -1645,9 +1854,27 @@ function drawInterior(g, L, players, now) {
     const fx = p.x, fy = p.y + (seat.dir === 'down' ? 34 : -34);
     if (seat.action === 'eat') {
       g.fillStyle = '#d7dde2'; roundRect(g, fx - 30, fy - 16, 60, 32, 6); g.fill();
-      g.fillStyle = '#ffffff'; g.beginPath(); g.ellipse(fx - 13, fy, 13, 9, 0, 0, 7); g.fill();
-      g.fillStyle = '#c96a3a'; g.beginPath(); g.ellipse(fx + 14, fy - 3, 11, 8, 0, 0, 7); g.fill();
-      g.fillStyle = '#5da24c'; g.beginPath(); g.ellipse(fx + 14, fy + 8, 10, 6, 0, 0, 7); g.fill();
+      if (isDongzhi()) { // 冬至：一盘饺子 + 醋碟 + 筷子
+        g.fillStyle = '#ffffff'; g.beginPath(); g.ellipse(fx - 6, fy, 21, 13, 0, 0, 7); g.fill();
+        g.strokeStyle = '#b9c2ca'; g.lineWidth = 1.8;
+        g.beginPath(); g.ellipse(fx - 6, fy, 21, 13, 0, 0, 7); g.stroke();
+        for (let j = 0; j < 6; j++) { // 饺子（月牙形，花边朝上）
+          const dx = fx - 17 + (j % 3) * 12, dy = fy - 4 + Math.floor(j / 3) * 9;
+          g.fillStyle = '#fff6e0';
+          g.beginPath(); g.ellipse(dx, dy, 6.4, 4.4, 0, Math.PI, 0); g.closePath(); g.fill();
+          g.strokeStyle = '#e3c896'; g.lineWidth = 1.4;
+          g.beginPath(); g.ellipse(dx, dy, 6.4, 4.4, 0, Math.PI, 0); g.stroke();
+        }
+        g.fillStyle = '#ffffff'; g.beginPath(); g.ellipse(fx + 20, fy + 6, 7, 5, 0, 0, 7); g.fill(); // 醋碟
+        g.fillStyle = '#4a2c1a'; g.beginPath(); g.ellipse(fx + 20, fy + 6, 5, 3.4, 0, 0, 7); g.fill();
+        g.strokeStyle = '#8a5a3b'; g.lineWidth = 2.2; g.lineCap = 'round'; // 筷子
+        g.beginPath(); g.moveTo(fx + 8, fy - 13); g.lineTo(fx + 24, fy - 4); g.stroke();
+        g.beginPath(); g.moveTo(fx + 12, fy - 14); g.lineTo(fx + 27, fy - 6); g.stroke();
+      } else {
+        g.fillStyle = '#ffffff'; g.beginPath(); g.ellipse(fx - 13, fy, 13, 9, 0, 0, 7); g.fill();
+        g.fillStyle = '#c96a3a'; g.beginPath(); g.ellipse(fx + 14, fy - 3, 11, 8, 0, 0, 7); g.fill();
+        g.fillStyle = '#5da24c'; g.beginPath(); g.ellipse(fx + 14, fy + 8, 10, 6, 0, 0, 7); g.fill();
+      }
       g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 2.4;        // 热气
       for (let i = -1; i <= 1; i++) {
         const ph = (now / 700 + i * .4) % 1;
@@ -1753,7 +1980,8 @@ function updateSceneUI(now) {
   enterBtn.classList.add('hidden');
   $('minimap').classList.add('hidden');
   const ent = M.entranceById(me.scene), L = myLayout();
-  sceneLabel.textContent = ent ? ent.label + ' · 室内' : '室内';
+  sceneLabel.textContent = (ent ? ent.label + ' · 室内' : '室内') +
+    (isDongzhi() && ent && ent.type === 'canteen' ? ' · 🥟 冬至饺子免费' : '');
   sceneLabel.classList.remove('hidden');
   exitBtn.classList.toggle('hidden',
     !(L && Math.hypot(me.x - L.exit.x, me.y - L.exit.y) <= L.exit.r));
@@ -1779,7 +2007,8 @@ function updateSceneUI(now) {
   });
   currentSeat = best;
   if (best) {
-    seatBtn.textContent = taken.has(best.id) ? '座位有人了' : best.label;
+    seatBtn.textContent = taken.has(best.id) ? '座位有人了'
+      : (isDongzhi() && best.action === 'eat' ? '🥟 坐下吃饺子（免费）' : best.label);
     seatBtn.classList.remove('hidden');
   } else seatBtn.classList.add('hidden');
 }
@@ -1868,6 +2097,9 @@ function drawMinimap() {
     mm.stroke(); });
   mm.fillStyle = '#f5a623'; // 电话墙 x2
   M.PHONE_WALLS.forEach(w => mm.fillRect(w.x * sx - 2, w.y * sy - 1.5, 5, 3.5));
+  mm.fillStyle = '#e4572e'; // 水果窗口标记
+  mm.fillRect(M.FRUIT_STALLS.x * sx, M.FRUIT_STALLS.y * sy,
+              Math.max(4, M.FRUIT_STALLS.w * sx), 3);
   mm.fillStyle = '#e0342c'; // 高考倒计时牌标记
   mm.beginPath(); mm.arc(M.GAOKAO_SIGN.cx * sx, M.GAOKAO_SIGN.baseY * sy, 3, 0, 7); mm.fill();
   mm.fillStyle = '#fff'; mm.strokeStyle = '#e8b93c'; mm.lineWidth = 1.6; // 陶行知雕像标记
@@ -3082,6 +3314,8 @@ function frame(now) {
     $('btn-greet').classList.toggle('hidden', !nearAuthorNpc());
     updateClinicTalkUI();
     $('btn-gaokao').classList.toggle('hidden', !nearGaokaoSign());
+    $('btn-fruit').classList.toggle('hidden', !nearFruitStall());
+    if (!nearFruitStall()) $('fruit-panel').classList.add('hidden');
     updateActivityUI(now);
     updateSceneUI(now);
     updateCheckinUI(now);
@@ -3132,6 +3366,7 @@ function frame(now) {
     drawFestival(ctx); // 节日彩旗横幅（非节日自动跳过）
     const drawables = [...M.BUILDINGS].sort((a, b) => (a.y + a.h) - (b.y + b.h));
     drawables.forEach(b => drawBuilding(ctx, b));
+    drawDongzhiCanteenBanner(ctx, now); // 冬至食堂横幅（非冬至自动跳过）
     drawGate(ctx);
     drawEntranceDoors(ctx);
     // 人物与雕像按 y 排序：站在雕像北边的人会被雕像挡住，南边的人在雕像前
@@ -3141,9 +3376,11 @@ function frame(now) {
       .concat(M.PHONE_WALLS.map(w => ({ y: w.y + w.h, phoneWall: w })))
       .concat([{ y: M.AUTHOR_NPC.y, authorNpc: true }])
       .concat([{ y: M.GAOKAO_SIGN.baseY, gaokaoSign: true }])
+      .concat([{ y: M.FRUIT_STALLS.y + M.FRUIT_STALLS.h, fruitStalls: true }])
       .sort((a, b) => a.y - b.y);
     sorted.forEach(it => it.statue ? drawStatue(ctx)
       : it.gaokaoSign ? drawGaokaoSign(ctx, now)
+      : it.fruitStalls ? drawFruitStalls(ctx, now)
       : it.authorNpc ? drawAuthorNpc(ctx, now)
       : it.phoneWall ? drawPhoneWall(ctx, it.phoneWall)
       : drawPlayer(ctx, it.p, it.p === me));
@@ -3205,6 +3442,27 @@ $('btn-gaokao').onclick = () => { // 走近点开倒计时牌大图
   $('gaokao-panel').classList.remove('hidden');
 };
 $('gaokao-close').onclick = () => $('gaokao-panel').classList.add('hidden');
+$('btn-fruit').onclick = () => { // 走近开着的水果窗口买水果
+  const st = nearFruitStall(); if (!st) return;
+  $('fruit-say').textContent = ['同学，看看想吃点啥？都是新鲜的！',
+    '今天的水果可甜啦，尝尝？', '多吃水果，身体棒棒！'][st.n % 3];
+  $('fruit-panel').classList.remove('hidden');
+};
+$('fruit-close').onclick = () => $('fruit-panel').classList.add('hidden');
+$('fruit-panel').addEventListener('click', e => {
+  if (e.target === $('fruit-panel')) $('fruit-panel').classList.add('hidden');
+});
+document.querySelectorAll('#fruit-panel [data-fruit]').forEach(b => {
+  b.onclick = () => {
+    const st = nearFruitStall(); if (!st) return;
+    me.fruitIcon = b.dataset.fruit; me.fruitAt = Date.now(); // 头顶冒水果
+    me.bubble = b.dataset.fruit + ' 谢谢！'; me.bubbleAt = Date.now(); me.bubbleDur = 2600;
+    fruitVendorSay = { i: st.n - 1, at: Date.now(),
+      text: ['好嘞，' + b.dataset.name + '拿好！', '慢走啊同学！', '好吃下次再来！'][st.n % 3] };
+    toast('买到了' + b.dataset.fruit + b.dataset.name);
+    $('fruit-panel').classList.add('hidden');
+  };
+});
 /* ---------- 医务室阿姨：选项式多轮对话（纯前端） ---------- */
 function clinicAunt() { // 当前室内布局里的阿姨（不在医务室返回 null）
   if (!entered || me.scene === 'outdoor') return null;
@@ -3648,6 +3906,16 @@ function updateScheduleUI(now) {
   const hh = String(Math.floor(min / 60)).padStart(2, '0');
   const mm = String(Math.floor(min % 60)).padStart(2, '0');
   $('schedule').textContent = '🔔 ' + hh + ':' + mm + ' · ' + p.name;
+  const dzEl = $('dongzhi');
+  if (dzEl) {
+    const dz = isDongzhi();
+    dzEl.textContent = dz ? '🥟 今天冬至 · 食堂饺子免费吃！' : '';
+    dzEl.classList.toggle('hidden', !dz);
+    if (dz && entered && !window.__dongzhiToasted) {
+      window.__dongzhiToasted = true;
+      toast('🥟 冬至快乐！今天食堂免费吃饺子，快去食堂！');
+    }
+  }
   if (curPeriodName && p.name !== curPeriodName && entered) {
     // 进课堂=上课铃+播报，离课堂=下课铃+播报，其余时段只响旋律
     ringBell(p.inClass && !curInClass ? 'class' : (!p.inClass && curInClass ? 'break' : null));
@@ -3668,6 +3936,7 @@ function currentFestival() {
   if (m === 1 && day === 1) return { name: '元旦快乐', icon: '🎉', banner: '🎉 元旦快乐 · 新年新气象 🎉' };
   if (m === 9 && day === 10) return { name: '教师节快乐', icon: '💐', banner: '💐 教师节快乐 · 感恩老师 💐' };
   if (m === 10 && day >= 1 && day <= 7) return { name: '国庆快乐', icon: '🇨🇳', banner: '🇨🇳 国庆快乐 · 祖国万岁 🇨🇳' };
+  if (isDongzhi()) return { name: '冬至快乐', icon: '🥟', banner: '🥟 冬至快乐 · 食堂饺子免费 🥟' };
   const cny = CNY[y];
   if (cny) {
     const [cm, cd] = cny.split('-').map(Number);
@@ -3733,6 +4002,8 @@ function photoLocation() {
   });
   { const d = Math.hypot(me.x - M.GAOKAO_SIGN.cx, me.y - M.GAOKAO_SIGN.baseY);
     if (d < bestD) { bestD = d; best = '高考倒计时牌旁'; } }
+  { const d = Math.hypot(me.x - M.FRUIT_STALLS.cx, me.y - M.FRUIT_STALLS.cy);
+    if (d < bestD) { bestD = d; best = '水果窗口旁'; } }
   return best;
 }
 $('btn-photo').onclick = () => {

@@ -31,6 +31,7 @@
     <div id="online">● 连接中…</div>
     <div id="weather">🌤️ 深州天气加载中…</div>
     <div id="schedule">🔔 作息加载中…</div>
+    <div id="dongzhi" class="hidden"></div>
     <div id="checkin-progress"></div>
   </div>
   <div id="announce-bar" class="hidden">
@@ -61,6 +62,7 @@
   <button id="btn-note" type="button" class="hidden">留言</button>
   <button id="btn-greet" type="button" class="hidden">⭐ 和谢承1打招呼</button>
   <button id="btn-gaokao" type="button" class="hidden">🎓 高考倒计时</button>
+  <button id="btn-fruit" type="button" class="hidden">🍎 买水果</button>
   <button id="btn-activity" type="button" class="hidden">打乒乓球</button>
   <button id="btn-activity-leave" type="button" class="hidden">退出活动</button>
   <button id="btn-bb-pass" type="button" class="hidden">传球</button>
@@ -204,6 +206,21 @@
       <div class="gaokao-cheer">高考必胜 💪</div>
     </div>
     <div class="gaokao-base">崇德笃学&nbsp;&nbsp;追求卓越</div>
+  </div>
+</div>
+<div id="fruit-panel" class="hidden">
+  <div class="fruit-card">
+    <button id="fruit-close" type="button">×</button>
+    <div class="fruit-title">🍎 水果窗口</div>
+    <p class="fruit-say" id="fruit-say">同学，看看想吃点啥？都是新鲜的！</p>
+    <div class="fruit-grid">
+      <button type="button" data-fruit="🍎" data-name="苹果">🍎<span>苹果</span></button>
+      <button type="button" data-fruit="🍌" data-name="香蕉">🍌<span>香蕉</span></button>
+      <button type="button" data-fruit="🍉" data-name="西瓜">🍉<span>西瓜</span></button>
+      <button type="button" data-fruit="🍊" data-name="橘子">🍊<span>橘子</span></button>
+      <button type="button" data-fruit="🍇" data-name="葡萄">🍇<span>葡萄</span></button>
+      <button type="button" data-fruit="🍐" data-name="梨">🍐<span>梨</span></button>
+    </div>
   </div>
 </div>
 <div id="wall-panel" class="hidden">

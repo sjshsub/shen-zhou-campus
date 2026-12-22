@@ -94,6 +94,22 @@
   GAOKAO_SIGN.x = GAOKAO_SIGN.cx - GAOKAO_SIGN.w / 2;
   GAOKAO_SIGN.y = GAOKAO_SIGN.baseY - GAOKAO_SIGN.h;
 
+  /* 水果窗口 x5（用户红框：超市西边空地、食堂东/北、栅栏南道以南）：
+     一排 5 个窗口 x612-1056、y1906-1984，超市西缘1069以西，食堂北缘
+     2046以北，南侧留走廊站人。平时只开靠近超市的两个（东边2个，
+     openByDefault），其余拉卷帘；下雨天开不开由前端按真实天气+日期
+     确定性决定（全员一致）。整排占地即碰撞。 */
+  var FRUIT_STALLS = { x:612, y:1906, w:444, h:78, radius:190, stalls:[] };
+  for (var fi = 0; fi < 5; fi++) {
+    var fx = FRUIT_STALLS.x + fi * 90;
+    FRUIT_STALLS.stalls.push({ id:'fruit-' + (fi + 1), n:fi + 1,
+      x:fx, y:FRUIT_STALLS.y, w:84, h:FRUIT_STALLS.h,
+      cx:fx + 42, cy:FRUIT_STALLS.y + FRUIT_STALLS.h / 2,
+      openByDefault: fi >= 3 }); // 靠近超市的两个
+  }
+  FRUIT_STALLS.cx = FRUIT_STALLS.x + FRUIT_STALLS.w / 2;
+  FRUIT_STALLS.cy = FRUIT_STALLS.y + FRUIT_STALLS.h / 2;
+
   // 操场椭圆：中心按 SCALE 拉开，半径放大 1.25 倍（跑道更宽敞）
   var TRACK = { cx: px(1020), cy: px(540), rx: 1000, ry: 413 };
   // 东侧篮球场区：位置按 SCALE，场地宽 x1.2、高 x1.3
@@ -223,7 +239,8 @@
    .concat(FENCE.segments)
    .concat(PHONE_WALLS.map(function (w) { return { x:w.x, y:w.y, w:w.w, h:w.h }; }))
    .concat([{ x:AUTHOR_NPC.x - 15, y:AUTHOR_NPC.y - 12, w:30, h:24 }]) // 作者NPC小碰撞
-   .concat([{ x:GAOKAO_SIGN.x, y:GAOKAO_SIGN.y, w:GAOKAO_SIGN.w, h:GAOKAO_SIGN.h }]); // 高考倒计时牌底座
+   .concat([{ x:GAOKAO_SIGN.x, y:GAOKAO_SIGN.y, w:GAOKAO_SIGN.w, h:GAOKAO_SIGN.h }]) // 高考倒计时牌底座
+   .concat([{ x:FRUIT_STALLS.x, y:FRUIT_STALLS.y, w:FRUIT_STALLS.w, h:FRUIT_STALLS.h }]); // 水果窗口整排
 
   function colliders() {
     return BUILDINGS.map(function (b) { return { x:b.x, y:b.y, w:b.w, h:b.h }; })
@@ -498,7 +515,7 @@
 
   return { SCALE:SCALE, WORLD:WORLD, SPAWN:SPAWN, WALL:WALL, AUTHOR_NPC:AUTHOR_NPC, BUILDINGS:BUILDINGS,
            CHECKINS:CHECKINS, checkinById:checkinById,
-           STATUE:STATUE, GAOKAO_SIGN:GAOKAO_SIGN, TRACK:TRACK, COURTS:COURTS, TT_TABLES:TT_TABLES,
+           STATUE:STATUE, GAOKAO_SIGN:GAOKAO_SIGN, FRUIT_STALLS:FRUIT_STALLS, TRACK:TRACK, COURTS:COURTS, TT_TABLES:TT_TABLES,
            GREENBELT:GREENBELT, FENCE:FENCE, PHONE_WALLS:PHONE_WALLS,
            phoneWallById:phoneWallById, phoneById:phoneById, nearPhoneWall:nearPhoneWall, BASKETBALL:BASKETBALL, BADMINTON:BADMINTON,
            ZONES:ZONES, zoneById:zoneById, nearZone:nearZone, zoneSpot:zoneSpot,
