@@ -933,11 +933,63 @@ function nearAuthorNpc() {
     Math.hypot(me.x - M.AUTHOR_NPC.x, me.y - M.AUTHOR_NPC.y) <= M.AUTHOR_NPC.radius;
 }
 function drawNPC(g, n, now) {
+  const wang = n.role === 'wang'; // 医务室王阿姨：40来岁、微胖、圆脸盘发、白大褂
   g.fillStyle = 'rgba(0,0,0,.25)';
-  g.beginPath(); g.ellipse(n.x, n.y + 3, 15, 6, 0, 0, 7); g.fill();
+  g.beginPath(); g.ellipse(n.x, n.y + 3, wang ? 19 : 15, 6, 0, 0, 7); g.fill();
   const coat = { teacher:'#3a4a6b', aunt:'#f4f4f4', doctor:'#ffffff',
                  cashier:'#1f8a80', guard:'#4a5a3a' }[n.role] || '#555';
   const R = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+  if (wang) {
+    const bob = Math.sin(now / 620) * 1.1; // 轻轻晃，像在哼小曲儿
+    R(n.x - 11, n.y - 13, 8, 11, '#5a4a52'); R(n.x + 3, n.y - 13, 8, 11, '#5a4a52'); // 腿
+    R(n.x - 13, n.y - 3, 11, 4, '#333'); R(n.x + 2, n.y - 3, 11, 4, '#333');         // 鞋
+    // 微胖身形：宽宽的白大褂（梯形，下摆外扩）
+    g.fillStyle = '#ffffff';
+    g.beginPath();
+    g.moveTo(n.x - 13, n.y - 40 + bob); g.lineTo(n.x + 13, n.y - 40 + bob);
+    g.lineTo(n.x + 17, n.y - 10); g.lineTo(n.x - 17, n.y - 10);
+    g.closePath(); g.fill();
+    g.strokeStyle = '#d8dde2'; g.lineWidth = 1.6; g.stroke();
+    // 胳膊：白袖子+手，一手叉腰一手垂着
+    g.strokeStyle = '#ffffff'; g.lineWidth = 8; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(n.x - 12, n.y - 36 + bob); g.lineTo(n.x - 19, n.y - 22); g.stroke();
+    g.beginPath(); g.moveTo(n.x + 12, n.y - 36 + bob); g.lineTo(n.x + 18, n.y - 24); g.stroke();
+    g.fillStyle = '#f6cf9f';
+    g.beginPath(); g.arc(n.x - 19, n.y - 20, 4, 0, 7); g.fill();
+    g.beginPath(); g.arc(n.x + 18, n.y - 22, 4, 0, 7); g.fill();
+    // 粉色内搭 V 领 + 大褂扣子 + 口袋
+    g.fillStyle = '#f2a7bb';
+    g.beginPath(); g.moveTo(n.x - 6, n.y - 40 + bob); g.lineTo(n.x + 6, n.y - 40 + bob);
+    g.lineTo(n.x, n.y - 28 + bob); g.closePath(); g.fill();
+    R(n.x - 1, n.y - 26 + bob, 2, 2, '#b9c2ca'); R(n.x - 1, n.y - 20 + bob, 2, 2, '#b9c2ca');
+    R(n.x + 6, n.y - 20, 8, 7, '#eef1f4'); // 口袋
+    R(n.x + 8, n.y - 23, 2, 5, '#c0392b'); R(n.x + 11, n.y - 23, 2, 5, '#2e6fb0'); // 口袋里的笔
+    // 胸前红十字胸牌
+    R(n.x - 11, n.y - 35 + bob, 3, 9, '#e0342c'); R(n.x - 14, n.y - 32 + bob, 9, 3, '#e0342c');
+    // 圆脸
+    g.fillStyle = '#f8d7ae';
+    g.beginPath(); g.arc(n.x, n.y - 50 + bob, 11.5, 0, 7); g.fill();
+    // 盘发：发髻+发帽，带一缕白发
+    g.fillStyle = '#4a3628';
+    g.beginPath(); g.arc(n.x, n.y - 63 + bob, 6, 0, 7); g.fill();                    // 发髻
+    g.beginPath(); g.arc(n.x, n.y - 54 + bob, 11.5, Math.PI * 1.02, Math.PI * 1.98); // 头发盖
+    g.lineTo(n.x + 11, n.y - 50 + bob); g.lineTo(n.x - 11, n.y - 50 + bob);
+    g.closePath(); g.fill();
+    g.strokeStyle = '#cfc8c0'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(n.x + 3, n.y - 64 + bob); g.lineTo(n.x + 7, n.y - 56 + bob); g.stroke();
+    // 和蔼五官：弯弯笑眼、腮红、笑嘴
+    g.strokeStyle = '#26303a'; g.lineWidth = 1.8; g.lineCap = 'round';
+    g.beginPath(); g.arc(n.x - 4.5, n.y - 50 + bob, 2.2, Math.PI * 1.1, Math.PI * 1.9); g.stroke();
+    g.beginPath(); g.arc(n.x + 4.5, n.y - 50 + bob, 2.2, Math.PI * 1.1, Math.PI * 1.9); g.stroke();
+    g.fillStyle = 'rgba(240,140,160,.55)';
+    g.beginPath(); g.arc(n.x - 8, n.y - 45 + bob, 3, 0, 7); g.fill();
+    g.beginPath(); g.arc(n.x + 8, n.y - 45 + bob, 3, 0, 7); g.fill();
+    g.strokeStyle = '#b85a4a'; g.lineWidth = 2;
+    g.beginPath(); g.arc(n.x, n.y - 45 + bob, 4.5, Math.PI * .15, Math.PI * .85); g.stroke();
+    g.fillStyle = '#e8b93c'; // 金耳环
+    g.beginPath(); g.arc(n.x - 11.5, n.y - 46 + bob, 1.8, 0, 7); g.fill();
+    g.beginPath(); g.arc(n.x + 11.5, n.y - 46 + bob, 1.8, 0, 7); g.fill();
+  } else {
   R(n.x - 8, n.y - 16, 7, 14, '#333a4a'); R(n.x + 1, n.y - 16, 7, 14, '#333a4a'); // 腿
   R(n.x - 10, n.y - 38, 20, 24, coat);                                            // 上衣
   if (n.role === 'aunt') { R(n.x - 10, n.y - 30, 20, 16, '#7fb3c8'); }            // 围裙
@@ -950,21 +1002,24 @@ function drawNPC(g, n, now) {
   R(n.x - 7.5, n.y - 54, 15, 6, n.role === 'aunt' ? '#ffffff' : '#3a332a');       // 头发/厨师帽
   if (n.role === 'aunt') R(n.x - 6, n.y - 60, 12, 7, '#ffffff');
   R(n.x - 4, n.y - 44, 2, 2.6, '#26303a'); R(n.x + 2, n.y - 44, 2, 2.6, '#26303a');
+  }
   // 名字 + 轮换气泡
   g.font = 'bold 16px "PingFang SC","Microsoft YaHei",sans-serif';
   const tw = g.measureText(n.name).width + 16;
-  g.fillStyle = 'rgba(90,58,28,.88)';
-  roundRect(g, n.x - tw / 2, n.y - 84, tw, 26, 8); g.fill();
+  const tagY = wang ? n.y - 96 : n.y - 84;
+  g.fillStyle = wang ? 'rgba(184,74,99,.92)' : 'rgba(90,58,28,.88)';
+  roundRect(g, n.x - tw / 2, tagY, tw, 26, 8); g.fill();
   g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText(n.name, n.x, n.y - 70);
+  g.fillText(n.name, n.x, tagY + 14);
   const lines = n.lines || [];
   if (lines.length) {
     const line = lines[Math.floor(now / (n.role === 'teacher' && window.__inClass ? 2300 : 4200) + n.x) % lines.length];
     g.font = '16px "PingFang SC","Microsoft YaHei",sans-serif';
     const bw = g.measureText(line).width + 22;
     g.fillStyle = 'rgba(255,255,255,.96)';
-    roundRect(g, n.x - bw / 2, n.y - 124, bw, 32, 10); g.fill();
-    g.fillStyle = '#26303a'; g.fillText(line, n.x, n.y - 107);
+    const bubY = wang ? n.y - 136 : n.y - 124;
+    roundRect(g, n.x - bw / 2, bubY, bw, 32, 10); g.fill();
+    g.fillStyle = '#26303a'; g.fillText(line, n.x, bubY + 17);
   }
 }
 function drawFurniture(g, f) {
@@ -2606,6 +2661,7 @@ function frame(now) {
     }
     $('btn-note').classList.toggle('hidden', !nearWall());
     $('btn-greet').classList.toggle('hidden', !nearAuthorNpc());
+    updateClinicTalkUI();
     $('btn-gaokao').classList.toggle('hidden', !nearGaokaoSign());
     updateActivityUI(now);
     updateSceneUI(now);
@@ -2730,6 +2786,170 @@ $('btn-gaokao').onclick = () => { // 走近点开倒计时牌大图
   $('gaokao-panel').classList.remove('hidden');
 };
 $('gaokao-close').onclick = () => $('gaokao-panel').classList.add('hidden');
+/* ---------- 医务室王阿姨：选项式多轮对话（纯前端） ---------- */
+function clinicAunt() { // 当前室内布局里的王阿姨（不在医务室返回 null）
+  if (!entered || me.scene === 'outdoor') return null;
+  const L = myLayout();
+  return L ? L.npcs.find(n => n.role === 'wang') || null : null;
+}
+function nearClinicAunt() {
+  const n = clinicAunt();
+  return !!n && Math.hypot(me.x - n.x, me.y - n.y) <= 180;
+}
+let clinicTalkOpen = false;
+function updateClinicTalkUI() {
+  const near = nearClinicAunt();
+  $('btn-clinic-talk').classList.toggle('hidden', !near || clinicTalkOpen);
+  if (!near && clinicTalkOpen) closeClinicTalk(); // 走远/出门自动关面板
+}
+function closeClinicTalk() {
+  clinicTalkOpen = false;
+  $('clinic-panel').classList.add('hidden');
+}
+$('clinic-close').onclick = closeClinicTalk;
+const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+const CLINIC_BACK = [
+  { label: '再聊聊别的', next: 'menu' },
+  { label: '谢谢阿姨，我走啦 👋', next: 'bye' }];
+const CLINIC_TALK = {
+  start: { text: () => pick([
+      '哎哟，同学来啦！快坐快坐。哪儿不舒服？跟阿姨说说，阿姨这儿啥都有——板蓝根、创可贴，还有一颗操碎了的心。',
+      '来啦来啦，脸色瞅着还行嘛。说吧，今天是真难受，还是想阿姨了？',
+      '哟，这不是咱们学校的小可爱嘛。进来进来，先喝口热水，慢慢说。']),
+    opts: () => CLINIC_TALK.menu.opts() },
+  menu: { text: '说吧，今儿个是咋啦？',
+    opts: () => [
+      { label: '🤕 阿姨，我头疼', next: 'head' },
+      { label: '🤢 肚子不舒服', next: 'belly' },
+      { label: '🤧 好像感冒了', next: 'cold' },
+      { label: '📝 想开张请假条…', next: 'leave' },
+      { label: '😏 其实我是装的', next: 'fake' },
+      { label: '🍵 问问养生秘诀', next: 'health' },
+      { label: '🎋 抽个健康签', next: 'fortune' },
+      { label: '👋 没事，就来看看您', next: 'visit' }] },
+  head: { text: () => pick([
+      '头疼？先别慌。昨晚几点睡的？……你这眼神一飘，阿姨就知道，肯定又熬夜了！',
+      '来，脑门伸过来。嗯，不烫。头疼八成是没睡好，剩下两成是数学题看的。']),
+    opts: () => [
+      { label: '昨晚确实熬夜了…', next: 'head1' },
+      { label: '是数学题看的！', next: 'head2' },
+      { label: '能给片药吗？', next: 'head3' }] },
+  head1: { text: '我就说嘛！年轻人，熬夜一时爽，早上火葬场——哦不，早上头疼场。去床上躺十分钟，闭眼，啥也别想。手机？手机没收五分钟，躺好了还你。',
+    opts: () => CLINIC_BACK },
+  head2: { text: '哈哈，数学老师的威力比感冒还大。听阿姨的：题先放一放，出去走两圈，看看绿树。回来还不会？那就不是头的问题了，是题的问题，找老师去！',
+    opts: () => CLINIC_BACK },
+  head3: { text: '药可不能乱吃，阿姨这儿的药比食堂的肉还金贵，得对症。先量体温、多喝热水、躺一会儿，还疼得厉害，阿姨立马给班主任打电话，咱去医院，不含糊。',
+    opts: () => CLINIC_BACK },
+  belly: { text: () => pick([
+      '肚子疼？中午吃的啥？是不是又在小卖部买辣条配冰可乐了？这俩凑一块儿，肚子不抗议才怪。',
+      '哎哟，捂着肚子进来的。来，先坐下，热水袋给你。说说，疼多久了？']),
+    opts: () => [
+      { label: '辣条配可乐，被您猜中了', next: 'belly1' },
+      { label: '没乱吃，就是疼', next: 'belly2' }] },
+  belly1: { text: '我就知道！你们这帮孩子，胃是铁打的吗？阿姨年轻时也这么干过，疼得在宿舍打滚。现在听话：热水慢慢喝，辣条这周戒了。戒不掉？那阿姨见你一次唠叨一次。',
+    opts: () => CLINIC_BACK },
+  belly2: { text: '那得认真对待。先躺下休息，热水袋捂着。疼得越来越厉害、或者发烧，马上告诉老师和家长去医院，听见没？身体的事儿，阿姨从不开玩笑——除了刚才那句。',
+    opts: () => CLINIC_BACK },
+  cold: { text: '感冒啦？来，体温计夹好——哎哎，先甩甩，甩到35度以下再夹，不然量出来42度，阿姨还得给你叫救护车，怪吓人的。',
+    opts: () => [
+      { label: '（夹好体温计）阿姨，好了', next: 'cold1' },
+      { label: '能来包板蓝根吗？', next: 'cold2' }] },
+  cold1: { text: () => pick([
+      '我看看……36度8，不烧！就是着凉了。板蓝根一包，热水一大杯，今天早点睡。明天还难受再来，阿姨这儿管够。',
+      '37度2，有点低烧。回去多喝水、好好休息，难受了跟班主任说，别硬撑。撑出个肺炎来，阿姨可要心疼的。']),
+    opts: () => CLINIC_BACK },
+  cold2: { text: '板蓝根？有！甜的，跟糖水似的。感冒了喝它，不感冒……也别当饮料喝啊，去年有个孩子一天喝三包，说比奶茶好喝，把阿姨都整不会了。',
+    opts: () => CLINIC_BACK },
+  leave: { text: '请假条？哎哟，这可是医务室的「硬通货」。先说说，为啥请假？理由得经得起阿姨这双火眼金睛。',
+    opts: () => [
+      { label: '真的难受，想回宿舍躺会儿', next: 'leave1' },
+      { label: '下午有体育课，不想跑800米', next: 'leave2' },
+      { label: '作业没写完，想躲一节课', next: 'leave3' }] },
+  leave1: { text: '真难受咱不硬撑。阿姨给你量量体温、写个条子，你回宿舍好好躺着。记住：请假是用来休息的，不是用来打游戏的，阿姨的耳朵可灵着呢。',
+    opts: () => CLINIC_BACK },
+  leave2: { text: '800米啊……阿姨年轻时也怕。可是孩子，躲得过初一躲不过十五，体测它不等人呐。真跑不动就跟体育老师实话实说，慢慢跑，跑完阿姨这儿有葡萄糖水等你。',
+    opts: () => CLINIC_BACK },
+  leave3: { text: '好家伙，作业没写完来医务室躲？这招阿姨二十年前就见过了。回去吧，补作业要趁早，实在写不完跟老师坦白——坦白从宽，装病从严，哈哈。',
+    opts: () => CLINIC_BACK },
+  fake: { text: () => pick([
+      '哟，还挺诚实！装病这事儿，阿姨见得多了：捂肚子的、扶额头的、走路一瘸一拐进门、出去健步如飞的。',
+      '哈哈，主动交代，态度不错。知道为啥阿姨一眼能看穿吗？真难受的人，进门先找床；装病的人，进门先找请假条。']),
+    opts: () => [
+      { label: '阿姨您也太厉害了', next: 'fake1' },
+      { label: '那…能放我一马吗？', next: 'fake2' }] },
+  fake1: { text: '那可不，阿姨在这医务室待了十几年，啥阵仗没见过。有个孩子装发烧，把体温计放热水杯里，量出来39度8，杯子还冒着热气呢！',
+    opts: () => CLINIC_BACK },
+  fake2: { text: '放你一马可以，回去好好上课。真累了就来阿姨这儿坐五分钟，喝杯热水，聊聊天，不用装。阿姨这儿，累了能歇，心里堵了能说。',
+    opts: () => CLINIC_BACK },
+  health: { text: '养生？问对人了。阿姨的秘诀就四条：多喝热水、早点睡觉、好好吃饭、少生闷气。听着简单吧？做到的人没几个。',
+    opts: () => [
+      { label: '多喝热水真有用吗？', next: 'health1' },
+      { label: '早睡太难了…', next: 'health2' },
+      { label: '阿姨您咋保养的？', next: 'health3' }] },
+  health1: { text: '有用！热水下肚，浑身暖和，嗓子也舒服。当然了，骨折了喝热水没用，该去医院去医院。阿姨说多喝热水，是关心，不是糊弄，懂不？',
+    opts: () => CLINIC_BACK },
+  health2: { text: '难是难，可你想想，手机刷到半夜，第二天上课钓鱼，老师讲的没听见，晚上又得熬夜补——死循环啊孩子。今晚试试早睡半小时，阿姨看好你。',
+    opts: () => CLINIC_BACK },
+  health3: { text: '哎哟，问阿姨保养？心宽体胖，笑口常开！阿姨这身肉，都是幸福的存货。再说了，能吃能睡、没心没肺，就是最好的保养。',
+    opts: () => CLINIC_BACK },
+  fortune: { text: () => '来，摇一摇……签出来了！' + pick([
+      '「上上签」：今日宜多喝热水，忌熬夜刷题到天明。身体倍儿棒，吃嘛嘛香！',
+      '「平安签」：小病小痛绕着走，板蓝根都省了。记得课间出去晒晒太阳。',
+      '「元气签」：宜跑步、宜大笑、宜吃食堂的红烧肉。忌把心事憋心里。',
+      '「福气签」：阿姨掐指一算，你这周运气不错，考试蒙的都对——当然，复习了更对。',
+      '「隐藏签」：哎哟，这签可不多见！宜来医务室陪阿姨聊天，忌装病，哈哈。']),
+    opts: () => [
+      { label: '再抽一签 🎋', next: 'fortune' },
+      ...CLINIC_BACK] },
+  visit: { text: () => pick([
+      '哎哟，没事还来看阿姨？这孩子，嘴真甜。来，坐会儿，阿姨给你倒杯热水。最近学习累不累？',
+      '没病没痛的来看我，阿姨高兴！不像有些孩子，进门就喊「阿姨请假条」，哈哈。']),
+    opts: () => [
+      { label: '学习有点累…', next: 'visit1' },
+      { label: '就是想您了', next: 'visit2' }] },
+  visit1: { text: '累就对了，说明你用功了。可弦绷太紧会断，课间出去走走，跟同学唠唠嗑。实在撑不住就来阿姨这儿歇五分钟，天塌不下来，听见没？',
+    opts: () => CLINIC_BACK },
+  visit2: { text: '哎哟哟，这小嘴抹了蜜了。阿姨也想你们。等你们毕业了，回来看看阿姨，阿姨还在这儿，热水管够。',
+    opts: () => CLINIC_BACK },
+  bye: { text: () => pick([
+      '去吧去吧，好好上课。难受了随时来，阿姨这儿门一直开着——热水也一直热着。',
+      '慢走啊，路上别跑。记住阿姨的话：多喝热水，早点睡觉！']),
+    opts: () => [] },
+};
+function clinicSay(who, text) {
+  const log = $('clinic-log');
+  const div = document.createElement('div');
+  div.className = 'clinic-msg ' + who;
+  div.textContent = text;
+  log.appendChild(div);
+  log.scrollTop = log.scrollHeight;
+}
+function clinicNode(id) {
+  const node = CLINIC_TALK[id] || CLINIC_TALK.menu;
+  clinicSay('aunt', typeof node.text === 'function' ? node.text() : node.text);
+  const box = $('clinic-opts');
+  box.innerHTML = '';
+  (node.opts ? node.opts() : []).forEach(o => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = o.label;
+    b.onclick = () => { clinicSay('me', o.label); clinicNode(o.next); };
+    box.appendChild(b);
+  });
+  if (!box.children.length) { // 对话结束：给个关闭按钮
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = '关上门，回去上课 🚪';
+    b.onclick = closeClinicTalk;
+    box.appendChild(b);
+  }
+}
+$('btn-clinic-talk').onclick = () => {
+  clinicTalkOpen = true;
+  $('clinic-panel').classList.remove('hidden');
+  $('btn-clinic-talk').classList.add('hidden');
+  $('clinic-log').innerHTML = '';
+  clinicNode('start');
+};
+
 $('gaokao-panel').addEventListener('click', e => {
   if (e.target === $('gaokao-panel')) $('gaokao-panel').classList.add('hidden');
 });
