@@ -76,8 +76,9 @@
     // 红字石墙 + 升旗台
     building({ id:'stone', label:'', cx:1100, cy:2355, w:500, h:78, floors:0, special:'stone' }),
     building({ id:'flagstage', label:'', cx:1100, cy:2464, w:180, h:92, floors:0, special:'flagstage' }),
-    // 门卫房（大门右侧红瓦顶）
-    building({ id:'guard', label:'门卫室', cx:1335, cy:2901, w:190, h:110, floors:1, roof:'#a8432f', facade:'#f7ecd8' }),
+    // 大门两边保安室（左右各一间红瓦顶，均可进入，室内同 guard 型）
+    building({ id:'guard-west', label:'保安室', cx:865, cy:2901, w:190, h:110, floors:1, roof:'#a8432f', facade:'#f7ecd8' }),
+    building({ id:'guard', label:'保安室', cx:1335, cy:2901, w:190, h:110, floors:1, roof:'#a8432f', facade:'#f7ecd8' }),
     // 留言墙本体（碰撞）
     { id:'wall', label:'留言墙', x:WALL.x, y:WALL.y, w:WALL.w, h:WALL.h, floors:0, special:'wall' }
   ];
@@ -232,7 +233,9 @@
 
   // 大门石柱 + 雕像基座 + 乒乓球台 + 绿化带 + 铁栅栏碰撞（小矩形，玩家可绕行）
   var EXTRA_COLLIDERS = [
-    { x: px(1100) - 22, y: px(2956) - 28, w: 44, h: 56 }, // 门柱
+    { x: px(1100) - 185, y: px(2956) - 28, w: 70, h: 40 }, // 大门左柱（cx1445）
+    { x: px(1100) + 115, y: px(2956) - 28, w: 70, h: 40 }, // 大门右柱（cx1745）
+    { x: 1362, y: px(2956) - 58, w: 44, h: 58 }, // 左侧门内保安岗亭
     { x: STATUE.x, y: STATUE.y, w: STATUE.w, h: STATUE.h } // 陶行知雕像基座
   ].concat(TT_TABLES.map(function (t) { return { x:t.x, y:t.y, w:t.w, h:t.h }; }))
    .concat(GREENBELT.segments)
@@ -280,7 +283,7 @@
     bath:      { label:'洗澡间·水房', w:940, h:620, floor:'#d7e6ea', floor2:'#c2d8de', wall:'#eaf3f5', accent:'#3d8fa8' },
     'toilet-m': { label:'男厕所', w:800, h:580, floor:'#e2e8e6', floor2:'#cfdad6', wall:'#eef3f1', accent:'#3a6ea8' },
     'toilet-f': { label:'女厕所', w:800, h:580, floor:'#e8e4e6', floor2:'#d8ced2', wall:'#f3eef0', accent:'#c05a7a' },
-    guard:     { label:'门卫室', w:680, h:520, floor:'#dcc7a4', floor2:'#cdb48e', wall:'#f2e8d2', accent:'#a8432f' }
+    guard:     { label:'保安室', w:680, h:520, floor:'#dcc7a4', floor2:'#cdb48e', wall:'#f2e8d2', accent:'#a8432f' }
   };
   function buildInterior(type) {
     var t = INTERIOR_TYPES[type];
@@ -441,7 +444,7 @@
     if (id.indexOf('teach') === 0) return 'classroom';
     if (id.indexOf('wc-') === 0) return null; // 厕所男女双门，见下方 ENTRANCES 特殊处理
     return { canteen:'canteen', market:'market', library:'library', bookstore:'bookstore',
-      clinic:'clinic', main:'hall', changing:'equipment', bathhouse:'bath', guard:'guard' }[id] || null;
+      clinic:'clinic', main:'hall', changing:'equipment', bathhouse:'bath', guard:'guard', 'guard-west':'guard' }[id] || null;
   }
   // 可进入建筑的门（南侧中部；连通长楼两段各一扇，场景独立）
   var ENTRANCES = [];
