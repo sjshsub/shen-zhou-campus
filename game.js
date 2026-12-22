@@ -747,7 +747,7 @@ function drawPhoneWall(g, w) {
   let seed = w.id === 'east' ? 777 : w.id === 'wc' ? 555 : 333;
   const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
   g.strokeStyle = 'rgba(105,105,105,.35)'; g.lineWidth = 1.4;
-  for (let i = 0; i < 46; i++) {
+  for (let i = 0; i < (w.single ? 10 : 46); i++) {
     const sx = w.x + 8 + rnd() * Math.max(4, w.w - 16),
           sy = w.y + (w.vertical ? 8 : 58) + rnd() * Math.max(4, w.h - (w.vertical ? 16 : 66));
     g.beginPath(); g.moveTo(sx, sy);
@@ -773,7 +773,7 @@ function drawPhoneWall(g, w) {
   g.fillStyle = '#fff';
   g.font = 'bold ' + (w.vertical ? 12 : 15) + 'px "PingFang SC","Microsoft YaHei",sans-serif';
   g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText('☎ 校园电话', w.cx, w.y - 13);
+  g.fillText(w.single ? '☎ 电话×5' : '☎ 校园电话', w.cx, w.y - 13);
   // 遮雨棚（厕所旁竖排）：头顶一层很小的斜棚，向西探出罩住电话列
   if (w.canopy) {
     g.fillStyle = 'rgba(0,0,0,.18)';
@@ -795,8 +795,9 @@ function drawPhoneWall(g, w) {
     g.fillStyle = 'rgba(46,125,107,.85)'; g.fillRect(w.x - 14, w.y + 10, 14, w.h - 10);
     g.fillStyle = 'rgba(37,104,87,.9)'; g.fillRect(w.x - 14, w.y + 10, 3, w.h - 10);
   }
-  // 5 台黄色墙式电话机
-  w.phones.forEach(ph => {
+  // 黄色墙式电话机（厕所旁 single：地图只画一台，面板里可选 5 台；
+  // 任一台占用时这台显示占用灯）
+  (w.single ? [w.phones.find(ph => phoneBusy[ph.id]) || w.phones[0]] : w.phones).forEach(ph => {
     const busy = !!phoneBusy[ph.id];
     if (w.vertical) { g.save(); g.translate(ph.cx, ph.cy); g.scale(.68, .68); g.translate(-ph.cx, -ph.cy); }
     const bx = ph.cx - 17, by = ph.cy - 24;
@@ -3487,7 +3488,7 @@ function drawWeatherOverlay(g, now, dt, indoor) {
     g.fillStyle = '#eef2ff'; g.beginPath(); g.arc(p.x, p.y, 16, 0, 7); g.fill();
     g.fillStyle = 'rgba(16,24,60,.92)'; g.beginPath(); g.arc(p.x + 8, p.y - 5, 13.5, 0, 7); g.fill(); // 月牙
     g.fillStyle = 'rgba(255,255,255,.85)';   // 星星（确定性位置，夜里闪烁）
-    for (let i = 0; i < 46; i++) {
+    for (let i = 0; i < (w.single ? 10 : 46); i++) {
       const sx = ((i * 197.3) % 100) / 100 * VW, sy = ((i * 89.7) % 42) / 100 * VH;
       const tw = .35 + .65 * Math.abs(Math.sin(now / 900 + i * 1.7));
       g.globalAlpha = tw * Math.min(1, ph.darkness);

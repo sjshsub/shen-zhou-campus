@@ -19,7 +19,7 @@ const FENCE_SEGMENTS = [
   { x: 1394, y: 1000, w: 170, h: 48 }, // 操场升旗台台座（map-data TRACK_FLAG 同步，足球场南线与跑道之间）
   { x: 81, y: 3378, w: 252, h: 148 }, // 西电话墙（贴西墙，map-data PHONE_WALLS 同步）
   { x: 2857, y: 3378, w: 252, h: 148 }, // 东电话墙（贴东墙）
-  { x: 862, y: 1508, w: 38, h: 152 } // 厕所西侧竖排电话亭（贴厕所西墙）
+  { x: 862, y: 1552, w: 38, h: 62 } // 厕所西侧单台电话（贴厕所西墙，小占地不挡路）
 ];
 const fenceHits = (x, y, r) => FENCE_SEGMENTS.some(c => {
   const nx = Math.max(c.x, Math.min(x, c.x + c.w));
@@ -43,15 +43,15 @@ const AUTHOR_NPC = { x:1496, y:4038, radius:175,
            '抖音 Xcheng1312 等你哦','有啥想加的，去留言墙告诉我','长江中学，崇德笃学！'] };
 /* 校园墙式电话 x3 + 涂鸦墙 x2（与 public/map-data.js PHONE_WALLS 同步快照）：
    西处贴西墙（左缘 x=81）、东处贴东墙（右缘 x=3109），各 5 台黄色墙式电话；
-   第三处栅栏厕所西侧靠墙竖排小电话亭（东缘 x=900 贴厕所西墙，带小遮雨棚，
-   无涂鸦区），5 台自北向南一列 */
+   第三处栅栏厕所西侧靠墙单台电话（东缘 x=900 贴厕所西墙，带小遮雨棚，
+   无涂鸦区，小占地不挡路），面板里可选 5 台（同位置） */
 const PHONE_WALLS = [
   { id:'west', label:'西南教学楼电话墙', x:81, y:3378, w:252, h:148, cx:207, cy:3452, graffiti:true,
     phones:[111,159,207,255,303].map((cx,i)=>({ id:'west-'+(i+1), wall:'west', n:i+1, cx, cy:3420 })) },
   { id:'east', label:'东南教学楼电话墙', x:2857, y:3378, w:252, h:148, cx:2983, cy:3452, graffiti:true,
     phones:[2887,2935,2983,3031,3079].map((cx,i)=>({ id:'east-'+(i+1), wall:'east', n:i+1, cx, cy:3420 })) },
-  { id:'wc', label:'厕所旁电话', x:862, y:1508, w:38, h:152, cx:881, cy:1584, graffiti:false,
-    phones:[1530,1560,1590,1620,1650].map((cy,i)=>({ id:'wc-'+(i+1), wall:'wc', n:i+1, cx:881, cy })) }
+  { id:'wc', label:'厕所旁电话', x:862, y:1552, w:38, h:62, cx:881, cy:1583, graffiti:false,
+    phones:[0,1,2,3,4].map(i=>({ id:'wc-'+(i+1), wall:'wc', n:i+1, cx:881, cy:1586 })) }
 ];
 const phoneWallById = id => PHONE_WALLS.find(w => w.id === id) || null;
 const phoneById = id => { for (const w of PHONE_WALLS) {

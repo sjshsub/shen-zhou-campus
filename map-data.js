@@ -208,29 +208,29 @@
      东处贴东墙（东南教学楼东侧、书店北边，右缘与东墙内缩线 x=3109 齐平），
      不悬空；每面白墙一排 5 台黄色墙式电话机，墙下半部是可涂鸦区
      （graffiti 矩形，笔画坐标归一化 1000x320），玩家站在墙南侧打电话/涂鸦。
-     第三处在栅栏厕所（wc-mid）西侧靠墙：厕所西墙 x=900 与高考牌之间
-     空间窄，做成贴西墙的竖排小电话亭（东缘与厕所西墙齐平），5 台电话
-     自北向南一列，头顶一层很小的遮雨棚（canopy），无涂鸦区，玩家站西侧打。 */
+     第三处在栅栏厕所（wc-mid）西侧靠墙：空间窄、整列会挡路，地图上只
+     显示一台电话 + 一层很小的遮雨棚（canopy，single），小占地不挡走廊；
+     靠近出现打电话按钮，面板里仍可选 5 台（wc-1..wc-5 同位置），无涂鸦区。 */
   function phoneWall(id, label, x, y, opts) {
     opts = opts || {};
     var w = { id:id, label:label, x:x, y:y,
               w:opts.w || 252, h:opts.h || 148, radius:215, phones:[],
-              vertical:!!opts.vertical, canopy:!!opts.canopy };
+              vertical:!!opts.vertical, canopy:!!opts.canopy, single:!!opts.single };
     w.cx = x + w.w / 2; w.cy = y + w.h / 2;
     w.graffiti = opts.graffiti === false ? null
       : { x:x + 10, y:y + 80, w:w.w - 20, h:60 };
     for (var i = 0; i < 5; i++)
       w.phones.push({ id:id + '-' + (i + 1), wall:id, n:i + 1,
                       cx: w.vertical ? w.cx : x + 30 + i * 48,
-                      cy: w.vertical ? y + 22 + i * 30 : y + 42 });
+                      cy: w.single ? y + 34 : w.vertical ? y + 22 + i * 30 : y + 42 });
     return w;
   }
   var PHONE_WALLS = [
     phoneWall('west', '西南教学楼电话墙', 81, 3378),
     phoneWall('east', '东南教学楼电话墙', 2857, 3378),
-    // 厕所西侧竖排：x862-900 贴厕所西墙，y1508-1660，南端与北道栅栏留29px可绕行
-    phoneWall('wc', '厕所旁电话', 862, 1508,
-              { w:38, h:152, vertical:true, canopy:true, graffiti:false })
+    // 厕所西侧单台：x862-900 贴厕所西墙，y1552-1614 小占地，南北走廊都通
+    phoneWall('wc', '厕所旁电话', 862, 1552,
+              { w:38, h:62, vertical:true, canopy:true, single:true, graffiti:false })
   ];
   function phoneWallById(id) {
     for (var i = 0; i < PHONE_WALLS.length; i++)
