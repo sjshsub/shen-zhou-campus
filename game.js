@@ -105,7 +105,8 @@ const others = new Map(); // id -> {.., tx, ty 目标位置用于插值}
 let notes = [], onlineCount = 0, entered = false;
 let phoneBusy = {};                          // phoneId -> playerId（电话占用，全员同步）
 let graffitiStrokes = { east: [], west: [] }; // 两面涂鸦墙笔画（持久化，welcome 下发；厕所旁电话无涂鸦）
-const SPEED = 246; // px/s，地图放大1.45倍后略调快（原205 x1.2），免得走太慢
+const SPEED = 246;
+let photoCompose = null; // 拍照打卡自动构图：{spot, captureAt}，期间冻结移动、镜头对准地标 // px/s，地图放大1.45倍后略调快（原205 x1.2），免得走太慢
 
 /* ---------- 输入：键盘 + 摇杆 ---------- */
 const keys = {};
@@ -131,6 +132,7 @@ let joy = { x: 0, y: 0, active: false };
   }
 })();
 function inputVec() {
+  if (photoCompose) return { x: 0, y: 0 }; // 构图瞬间站好别动
   let x = 0, y = 0;
   if (keys['a'] || keys['arrowleft']) x -= 1;
   if (keys['d'] || keys['arrowright']) x += 1;
@@ -154,8 +156,10 @@ const trees = [];
     const nearStatue = Math.abs(x - st.cx) < 120 && y > st.baseY - 210 && y < st.baseY + 50;
     const gs = M.GAOKAO_SIGN;
     const nearGaokao = Math.abs(x - gs.cx) < 98 && y > gs.baseY - 182 && y < gs.baseY + 39;
+    const mw = M.MEMORIAL_WALL;
+    const nearMemorial = Math.abs(x - mw.cx) < 300 && y > mw.baseY - 280 && y < mw.baseY + 170;
     const inSports = (x > 1440 * M.SCALE && x < M.WORLD.w - 40 && y > 280 * M.SCALE && y < 930 * M.SCALE); // 羽毛球场+篮球场+乒乓球桌区+绿化带
-    if (inTrack || onRoad || nearStatue || nearGaokao || inSports || M.hits(x, y, 26)) continue;
+    if (inTrack || onRoad || nearStatue || nearGaokao || nearMemorial || inSports || M.hits(x, y, 26)) continue;
     trees.push({ x, y, s: .8 + rnd() * .7 });
   }
 })();
@@ -2464,6 +2468,13 @@ function drawMinimap() {
   mm.beginPath(); mm.arc(M.GAOKAO_SIGN.cx * sx, M.GAOKAO_SIGN.baseY * sy, 3, 0, 7); mm.fill();
   mm.fillStyle = '#fff'; mm.strokeStyle = '#e8b93c'; mm.lineWidth = 1.6; // 陶行知雕像标记
   mm.beginPath(); mm.arc(M.STATUE.cx * sx, M.STATUE.baseY * sy, 3.2, 0, 7); mm.fill(); mm.stroke();
+  M.PHOTO_SPOTS.forEach(sp => { // 拍照打卡点：粉点，未拍粉、拍过金
+    mm.fillStyle = photoDone.has(sp.id) ? '#ffd23f' : '#ff5f8f';
+    mm.strokeStyle = '#fff'; mm.lineWidth = 1;
+    mm.beginPath(); mm.arc(sp.x * sx, sp.y * sy, 2.7, 0, 7); mm.fill(); mm.stroke(); });
+  mm.fillStyle = '#ff2e7e'; mm.strokeStyle = '#fff'; mm.lineWidth = 1.2; // 青春纪念墙
+  mm.beginPath(); mm.arc(M.MEMORIAL_WALL.cx * sx, M.MEMORIAL_WALL.baseY * sy, 3.6, 0, 7);
+  mm.fill(); mm.stroke();
   mm.fillStyle = '#ffd23f';
   others.forEach(p => { if (p.scene && p.scene !== 'outdoor') return;
     mm.beginPath(); mm.arc(p.x * sx, p.y * sy, 2.4, 0, 7); mm.fill(); });
@@ -3682,6 +3693,7 @@ function frame(now) {
     updateActivityUI(now);
     updateSceneUI(now);
     updateCheckinUI(now);
+    updatePhotoSpotUI(now);
     updatePhoneUI(now);
     updateScheduleUI(now);
   }
@@ -3703,13 +3715,18 @@ function frame(now) {
     if (o.moving) o.walk = (o.walk || 0) + dt * 11;
   });
   // 镜头跟随（室外大世界 / 室内房间，房间比屏幕小时居中）
-  const zoom = Math.max(.62, Math.min(1.05, Math.min(VW, VH) / 760));
+  let zoom = Math.max(.62, Math.min(1.05, Math.min(VW, VH) / 760));
   const layout = entered && me.scene !== 'outdoor' ? myLayout() : null;
   const worldW = layout ? layout.w : M.WORLD.w;
   const worldH = layout ? layout.h : M.WORLD.h;
+  // 拍照打卡自动构图：镜头拉远并对准地标中心，人物站在地面标记处入镜
+  const composing = photoCompose && !layout ? photoCompose.spot : null;
+  if (composing) zoom = Math.max(.4, Math.min(.92, Math.min(VW, VH) / (composing.frameW || 760)));
   const cam = { zoom,
-    x: Math.max(0, Math.min(worldW - VW / zoom, me.x - VW / zoom / 2)),
-    y: Math.max(0, Math.min(worldH - VH / zoom, me.y - VH / zoom / 2)) };
+    x: Math.max(0, Math.min(worldW - VW / zoom,
+      (composing ? composing.focusX : me.x) - VW / zoom / 2)),
+    y: Math.max(0, Math.min(worldH - VH / zoom,
+      (composing ? composing.focusY : me.y) - VH / zoom / 2)) };
   if (VW / zoom >= worldW) cam.x = (worldW - VW / zoom) / 2;
   if (VH / zoom >= worldH) cam.y = (worldH - VH / zoom) / 2;
   lastCam = cam;
@@ -3730,6 +3747,7 @@ function frame(now) {
   } else {
     litGlowQueue = []; // 本帧亮窗收集，夜色罩层之后重画
     drawGround(ctx, cam);
+    drawPhotoSpots(ctx, now); // 网红拍照打卡点地面标记（构图时隐藏，成片干净）
     drawFestival(ctx); // 节日彩旗横幅（非节日自动跳过）
     // 深度排序：建筑/大门/设施/树木/人物统一按基底 y 排序——站在楼北边被楼挡住，
     // 站在楼南边在楼前（头顶与立面重叠是透视，脚下影子在墙外），不再穿模；
@@ -3750,6 +3768,7 @@ function frame(now) {
       .concat([{ y: M.GAOKAO_SIGN.baseY, gaokaoSign: true }])
       .concat([{ y: M.FRUIT_STALLS.y + M.FRUIT_STALLS.h, fruitStalls: true }])
       .concat([{ y: M.TRACK_FLAG.baseY, trackFlag: true }])
+      .concat([{ y: M.MEMORIAL_WALL.baseY, memorialWall: true }])
       .sort((a, b) => a.y - b.y);
     sorted.forEach(it => {
       if (it.building) {
@@ -3762,6 +3781,7 @@ function frame(now) {
       else if (it.gaokaoSign) drawGaokaoSign(ctx, now);
       else if (it.fruitStalls) drawFruitStalls(ctx, now);
       else if (it.trackFlag) drawTrackFlag(ctx, now);
+      else if (it.memorialWall) drawMemorialWall(ctx, now);
       else if (it.authorNpc) drawAuthorNpc(ctx, now);
       else if (it.tree) drawTree(ctx, it.tree);
       else if (it.phoneWall) drawPhoneWall(ctx, it.phoneWall);
@@ -3775,6 +3795,7 @@ function frame(now) {
         { x: M.GAOKAO_SIGN.cx - 74, y: M.GAOKAO_SIGN.baseY - 178, w: 148, h: 178, frontY: M.GAOKAO_SIGN.baseY },
         { x: M.STATUE.cx - 60, y: M.STATUE.baseY - 196, w: 120, h: 196, frontY: M.STATUE.baseY },
         { x: M.FRUIT_STALLS.x, y: M.FRUIT_STALLS.y - 34, w: M.FRUIT_STALLS.w, h: M.FRUIT_STALLS.h + 34, frontY: M.FRUIT_STALLS.y + M.FRUIT_STALLS.h },
+        { x: M.MEMORIAL_WALL.x - 24, y: M.MEMORIAL_WALL.baseY - 252, w: M.MEMORIAL_WALL.w + 48, h: 252, frontY: M.MEMORIAL_WALL.baseY },
         { x: M.AUTHOR_NPC.x - 80, y: M.AUTHOR_NPC.y - 156, w: 160, h: 164, frontY: M.AUTHOR_NPC.y }
       ])
       .concat(M.PHONE_WALLS.map(w => ({ x: w.x, y: w.y, w: w.w, h: w.h, frontY: w.y + w.h })))
@@ -3787,6 +3808,10 @@ function frame(now) {
   }
   drawWeatherOverlay(ctx, now, dt, !!layout); // 夜色/暖橙/日月/雨雪雾（屏幕空间）
   if (!layout) drawLitGlow(ctx); // 教室/宿舍灯光画在夜色罩层之上，夜里明显发亮
+  if (photoCompose && !layout && now >= photoCompose.captureAt) {
+    const spot = photoCompose.spot; photoCompose = null;
+    capturePhoto(spot); // 构图帧已渲染，截取成片
+  }
 }
 requestAnimationFrame(frame);
 
@@ -4378,6 +4403,241 @@ function drawFestival(g) {
   g.fillText(fest.banner, bx, by + 2);
 }
 
+/* ---------- 网红拍照打卡点 + 怀旧胶片拍照 ----------
+   8 处地面相机标记（大门/留言墙/红字石墙/主楼前/雕像/高考牌/操场升旗台/
+   篮球场），走近出现「📸 打卡拍照」，镜头自动构图后出片：老照片滤镜、
+   胶片边框（齿孔）、怀旧文案、届别与日期、谢承1抖音署名，保存发抖音/
+   朋友圈。进度按姓名+届别存本机 localStorage，集齐 8 处有提示。 */
+let photoDone = new Set(), photoProgressKey = '', lastPhotoSpotUiAt = 0, photoCaptionText = '';
+function ensurePhotoProgress() {
+  const key = 'campus-photo-spots:' + (me.name || 'guest') + '|' + (me.cohort || '');
+  if (key === photoProgressKey) return;
+  photoProgressKey = key;
+  try {
+    const arr = JSON.parse(localStorage.getItem(key) || '[]');
+    photoDone = new Set((Array.isArray(arr) ? arr : [])
+      .filter(id => M.PHOTO_SPOTS.some(sp => sp.id === id)));
+  } catch (e) { photoDone = new Set(); }
+  updatePhotoProgress();
+}
+function savePhotoProgress() {
+  try { localStorage.setItem(photoProgressKey, JSON.stringify([...photoDone])); } catch (e) {}
+}
+function updatePhotoProgress() {
+  const el = $('photo-progress');
+  if (!el) return;
+  el.textContent = photoDone.size >= M.PHOTO_SPOTS.length
+    ? '📸 拍照打卡集齐 ' + M.PHOTO_SPOTS.length + '/' + M.PHOTO_SPOTS.length + '，青春不散场！'
+    : '📸 拍照打卡 ' + photoDone.size + '/' + M.PHOTO_SPOTS.length;
+}
+function nearestPhotoSpot() {
+  if (!entered || me.scene !== 'outdoor') return null;
+  let best = null, bestD = 1e9;
+  M.PHOTO_SPOTS.forEach(sp => {
+    const d = Math.hypot(me.x - sp.x, me.y - sp.y);
+    if (d <= sp.radius && d < bestD) { best = sp; bestD = d; }
+  });
+  return best;
+}
+function updatePhotoSpotUI(now) {
+  if (now - lastPhotoSpotUiAt < 200) return;
+  lastPhotoSpotUiAt = now;
+  ensurePhotoProgress();
+  const sp = photoCompose ? null : nearestPhotoSpot();
+  const btn = $('btn-photo-spot');
+  btn.classList.toggle('hidden', !sp);
+  if (sp) btn.textContent = '📸 打卡拍照 · ' + sp.label +
+    (photoDone.has(sp.id) ? ' ✓' : '') +
+    '（' + photoDone.size + '/' + M.PHOTO_SPOTS.length + '）';
+}
+$('btn-photo-spot').onclick = () => {
+  const sp = nearestPhotoSpot();
+  if (!sp || photoCompose) return;
+  photoCompose = { spot: sp, captureAt: performance.now() + 320 };
+  $('btn-photo-spot').classList.add('hidden');
+  toast('📸 正在构图，站好别动…');
+};
+/* 青春纪念墙：专属怀念打卡场景——老照片墙（拍立得照片格）+ 毕业季布置
+   （彩旗/气球/花束/毕业帽）+ 中央怀旧相框，站红毯上拍照就是回忆杀 */
+function drawMemorialWall(g, now) {
+  const mw = M.MEMORIAL_WALL, cx = mw.cx, baseY = mw.baseY;
+  const x = mw.x, top = baseY - 238, w = mw.w;
+  g.save();
+  // 红毯（向南铺到拍照站位）
+  g.fillStyle = 'rgba(0,0,0,.18)';
+  g.beginPath(); g.ellipse(cx, baseY + 66, 150, 58, 0, 0, 7); g.fill();
+  const carpet = g.createLinearGradient(0, baseY, 0, baseY + 132);
+  carpet.addColorStop(0, '#c0392b'); carpet.addColorStop(1, '#96281b');
+  g.fillStyle = carpet;
+  g.beginPath();
+  g.moveTo(cx - 86, baseY); g.lineTo(cx + 86, baseY);
+  g.lineTo(cx + 118, baseY + 132); g.lineTo(cx - 118, baseY + 132);
+  g.closePath(); g.fill();
+  g.strokeStyle = '#e8b93c'; g.lineWidth = 3;
+  g.beginPath(); g.moveTo(cx - 78, baseY + 6); g.lineTo(cx - 108, baseY + 126);
+  g.moveTo(cx + 78, baseY + 6); g.lineTo(cx + 108, baseY + 126); g.stroke();
+  // 背景墙：奶油墙面 + 砖纹 + 木框
+  g.fillStyle = 'rgba(0,0,0,.22)';
+  roundRect(g, x + 6, top + 8, w, 238, 14); g.fill();
+  const wallGr = g.createLinearGradient(0, top, 0, baseY);
+  wallGr.addColorStop(0, '#fdf0d2'); wallGr.addColorStop(1, '#f3dcae');
+  g.fillStyle = wallGr; roundRect(g, x, top, w, 238, 14); g.fill();
+  g.strokeStyle = 'rgba(180,130,80,.20)'; g.lineWidth = 2;
+  for (let yy = top + 30; yy < baseY - 8; yy += 30) {
+    g.beginPath(); g.moveTo(x + 10, yy); g.lineTo(x + w - 10, yy); g.stroke();
+  }
+  g.strokeStyle = '#8a5a34'; g.lineWidth = 7;
+  roundRect(g, x + 3, top + 3, w - 6, 232, 12); g.stroke();
+  // 标题牌
+  g.fillStyle = '#7a2436';
+  roundRect(g, cx - 132, top + 14, 264, 52, 12); g.fill();
+  g.strokeStyle = '#e8b93c'; g.lineWidth = 3;
+  roundRect(g, cx - 132, top + 14, 264, 52, 12); g.stroke();
+  g.fillStyle = '#fdf3d8'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = '900 35px "KaiTi","STKaiti","PingFang SC",serif';
+  g.fillText('青春纪念墙', cx, top + 36);
+  g.font = '700 15px "PingFang SC","Microsoft YaHei",sans-serif';
+  g.fillStyle = '#f2c894';
+  g.fillText('时 光 打 卡 点 · 毕 业 季', cx, top + 58);
+  // 老照片拍立得格（左右各 4 张，微倾，画面是校园小景 + 手写字）
+  const photos = [
+    { t:'大门', c:'#b03a2a', sky:'#f7d9a0' }, { t:'操场', c:'#2e7d4f', sky:'#cfe8c8' },
+    { t:'教室', c:'#35649c', sky:'#f3e6cf' }, { t:'食堂', c:'#e67e22', sky:'#fdebd0' },
+    { t:'那年夏天', c:'#1aa6b8', sky:'#d8f0ee' }, { t:'晚自习', c:'#5a4a8a', sky:'#d9d4ee' },
+    { t:'篮球场', c:'#d96a35', sky:'#f7e3c8' }, { t:'毕业啦', c:'#b03a5b', sky:'#fbdce6' }
+  ];
+  photos.forEach((ph, i) => {
+    const side = i < 4 ? -1 : 1, row = i % 4;
+    const px2 = cx + side * (128 + (row % 2) * 62);
+    const py2 = top + 96 + Math.floor(row / 2) * 74 + (row % 2) * 8;
+    g.save(); g.translate(px2, py2); g.rotate((i % 2 ? 1 : -1) * .045);
+    g.fillStyle = 'rgba(0,0,0,.20)'; roundRect(g, -29, -25, 62, 70, 4); g.fill();
+    g.fillStyle = '#fffaf0'; roundRect(g, -32, -28, 62, 70, 4); g.fill();
+    g.fillStyle = ph.sky; g.fillRect(-26, -22, 50, 40);
+    g.fillStyle = ph.c;
+    g.fillRect(-26, 8, 50, 10);                       // 地面/跑道
+    g.fillRect(-14, -12, 28, 20);                     // 建筑剪影
+    g.beginPath(); g.moveTo(-18, -12); g.lineTo(0, -21); g.lineTo(18, -12);
+    g.closePath(); g.fill();                          // 屋顶
+    g.fillStyle = '#fff3c8';
+    g.fillRect(-9, -7, 6, 7); g.fillRect(3, -7, 6, 7); // 窗光
+    g.fillStyle = '#6b4a2f';
+    g.font = '700 13px "KaiTi","STKaiti",serif';
+    g.fillText(ph.t, -1, 31);
+    g.restore();
+  });
+  // 中央怀旧相框（金边拱门，人站框前入镜）
+  g.strokeStyle = '#c9962e'; g.lineWidth = 9;
+  g.beginPath();
+  g.moveTo(cx - 62, baseY - 6); g.lineTo(cx - 62, top + 112);
+  g.quadraticCurveTo(cx, top + 58, cx + 62, top + 112);
+  g.lineTo(cx + 62, baseY - 6); g.stroke();
+  g.strokeStyle = '#fdf3d8'; g.lineWidth = 2.6;
+  g.beginPath();
+  g.moveTo(cx - 54, baseY - 6); g.lineTo(cx - 54, top + 114);
+  g.quadraticCurveTo(cx, top + 66, cx + 54, top + 114);
+  g.lineTo(cx + 54, baseY - 6); g.stroke();
+  // 相框顶毕业帽
+  g.save(); g.translate(cx, top + 76); g.rotate(-.08);
+  g.fillStyle = '#26303a';
+  g.beginPath(); g.moveTo(-30, 0); g.lineTo(0, -13); g.lineTo(30, 0); g.lineTo(0, 13);
+  g.closePath(); g.fill();
+  g.fillRect(-14, 4, 28, 11);
+  g.strokeStyle = '#e8b93c'; g.lineWidth = 3;
+  g.beginPath(); g.moveTo(24, 2); g.quadraticCurveTo(32, 14, 30, 26); g.stroke();
+  g.fillStyle = '#e8b93c'; g.beginPath(); g.arc(30, 29, 4.4, 0, 7); g.fill();
+  g.restore();
+  g.fillStyle = '#8a3b22';
+  g.font = '900 21px "KaiTi","STKaiti",serif';
+  g.fillText('青春不散场', cx, baseY - 34);
+  g.font = '700 14px "PingFang SC","Microsoft YaHei",sans-serif';
+  g.fillStyle = '#a06844';
+  g.fillText('站这里拍一张', cx, baseY - 13);
+  // 顶部彩旗串 + 小灯（毕业季布置）
+  const flagCols = ['#e0342c', '#f2b705', '#2e7d4f', '#35649c', '#e88ca0'];
+  g.strokeStyle = 'rgba(90,60,30,.65)'; g.lineWidth = 2.4;
+  g.beginPath(); g.moveTo(x + 8, top + 4);
+  g.quadraticCurveTo(cx, top + 34, x + w - 8, top + 4); g.stroke();
+  for (let i = 0; i < 13; i++) {
+    const t = i / 12, fx = x + 14 + t * (w - 28);
+    const fy = top + 6 + Math.sin(t * Math.PI) * 20;
+    g.fillStyle = flagCols[i % flagCols.length];
+    g.beginPath(); g.moveTo(fx - 11, fy); g.lineTo(fx + 11, fy); g.lineTo(fx, fy + 21);
+    g.closePath(); g.fill();
+    if (curDark > .25) { // 夜里串灯发光
+      g.fillStyle = 'rgba(255,214,120,' + (.55 + .35 * Math.sin(now / 300 + i)) + ')';
+      g.beginPath(); g.arc(fx, fy + 24, 4.6, 0, 7); g.fill();
+    }
+  }
+  // 两侧气球束 + 花盆
+  [-1, 1].forEach(sd => {
+    const bx = cx + sd * (w / 2 + 26), by = baseY - 118 + Math.sin(now / 700 + sd) * 4;
+    g.strokeStyle = 'rgba(90,60,30,.6)'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(bx, by + 46);
+    g.quadraticCurveTo(bx - sd * 8, baseY - 46, bx - sd * 4, baseY - 12); g.stroke();
+    [['#e0342c', -17, 8], ['#f2b705', 15, 2], ['#e88ca0', 0, -24]].forEach(b => {
+      g.fillStyle = b[0];
+      g.beginPath(); g.ellipse(bx + b[1], by + b[2], 19, 24, 0, 0, 7); g.fill();
+      g.fillStyle = 'rgba(255,255,255,.5)';
+      g.beginPath(); g.ellipse(bx + b[1] - 6, by + b[2] - 8, 5, 8, -.5, 0, 7); g.fill();
+    });
+    // 花盆
+    g.fillStyle = '#a85a34';
+    g.beginPath(); g.moveTo(bx - 20, baseY - 26); g.lineTo(bx + 20, baseY - 26);
+    g.lineTo(bx + 14, baseY); g.lineTo(bx - 14, baseY); g.closePath(); g.fill();
+    for (let i = 0; i < 7; i++) {
+      const a = i / 7 * Math.PI * 2;
+      g.fillStyle = i % 2 ? '#e88ca0' : '#f2b705';
+      g.beginPath(); g.arc(bx + Math.cos(a) * 15, baseY - 34 + Math.sin(a) * 7, 6.4, 0, 7); g.fill();
+    }
+    g.fillStyle = '#3f7d4a';
+    g.beginPath(); g.ellipse(bx, baseY - 29, 19, 8, 0, 0, 7); g.fill();
+  });
+  // 墙基
+  g.fillStyle = '#8a5a34'; g.fillRect(x - 6, baseY - 8, w + 12, 10);
+  g.fillStyle = 'rgba(255,255,255,.25)'; g.fillRect(x - 6, baseY - 8, w + 12, 3);
+  g.restore();
+}
+/* 地面标记：呼吸光圈 + 相机图标 + 地点小牌，拍过变金色对勾 */
+function drawPhotoSpots(g, now) {
+  if (photoCompose) return; // 构图成片里不出现标记
+  ensurePhotoProgress();
+  const pulse = .5 + .5 * Math.sin(now / 420);
+  M.PHOTO_SPOTS.forEach(sp => {
+    const done = photoDone.has(sp.id);
+    const col = done ? '#f2b705' : '#ff5f8f';
+    g.save();
+    g.fillStyle = done ? 'rgba(242,183,5,.16)' : 'rgba(255,95,143,.16)';
+    g.beginPath(); g.ellipse(sp.x, sp.y, 46 + pulse * 7, 19 + pulse * 3, 0, 0, 7); g.fill();
+    g.strokeStyle = col; g.lineWidth = 3; g.setLineDash([9, 7]);
+    g.beginPath(); g.ellipse(sp.x, sp.y, 42, 17, 0, 0, 7); g.stroke();
+    g.setLineDash([]);
+    // 相机图标
+    g.fillStyle = 'rgba(20,16,12,.72)';
+    roundRect(g, sp.x - 17, sp.y - 13, 34, 24, 5); g.fill();
+    g.fillRect(sp.x - 8, sp.y - 18, 13, 6);
+    g.fillStyle = '#fff'; g.beginPath(); g.arc(sp.x, sp.y - 1, 7.5, 0, 7); g.fill();
+    g.fillStyle = col; g.beginPath(); g.arc(sp.x, sp.y - 1, 4.6, 0, 7); g.fill();
+    g.fillStyle = '#fff'; g.beginPath(); g.arc(sp.x + 11, sp.y - 8, 2.2, 0, 7); g.fill();
+    if (done) {
+      g.strokeStyle = '#fff'; g.lineWidth = 3.4; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(sp.x + 18, sp.y - 16);
+      g.lineTo(sp.x + 24, sp.y - 9); g.lineTo(sp.x + 34, sp.y - 22); g.stroke();
+      g.lineCap = 'butt';
+    }
+    // 地点小牌
+    g.font = 'bold 17px "PingFang SC","Microsoft YaHei",sans-serif';
+    const tw = g.measureText(sp.label).width + 24;
+    g.fillStyle = 'rgba(24,16,14,.78)';
+    roundRect(g, sp.x - tw / 2, sp.y + 24, tw, 27, 13); g.fill();
+    g.strokeStyle = col; g.lineWidth = 1.8;
+    roundRect(g, sp.x - tw / 2, sp.y + 24, tw, 27, 13); g.stroke();
+    g.fillStyle = '#fff3e0'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(sp.label, sp.x, sp.y + 38);
+    g.restore();
+  });
+}
+
 /* 拍照模式：当前画面 + 水印 + 地点时间，下载/长按保存 */
 function photoLocation() {
   if (me.scene !== 'outdoor') {
@@ -4385,6 +4645,10 @@ function photoLocation() {
     return ent ? ent.label + '室内' : '室内';
   }
   let best = '校园里', bestD = 1e9;
+  M.PHOTO_SPOTS.forEach(sp => {
+    const d = Math.hypot(me.x - sp.x, me.y - sp.y);
+    if (d < bestD) { bestD = d; best = sp.label; }
+  });
   M.CHECKINS.forEach(c => {
     const d = Math.hypot(me.x - c.x, me.y - c.y);
     if (d < bestD) { bestD = d; best = c.label; }
@@ -4406,29 +4670,160 @@ function photoLocation() {
     if (d < bestD) { bestD = d; best = '操场升旗台旁'; } }
   return best;
 }
-$('btn-photo').onclick = () => {
+/* 怀旧胶片成片：3:4 竖版（发抖音/朋友圈），老照片滤镜 + 胶片齿孔边框 +
+   怀旧文案贴纸 + 校名/地点/日期/届别/谢承1抖音署名 */
+function capturePhoto(spot) {
+  ensurePhotoProgress();
+  const label = spot ? spot.label : photoLocation();
+  const slogan = spot ? spot.slogan : '青春不散场';
   const out = document.createElement('canvas');
-  out.width = canvas.width; out.height = canvas.height;
+  out.width = 1080; out.height = 1440;
   const g = out.getContext('2d');
-  g.drawImage(canvas, 0, 0);
-  const barH = Math.round(64 * DPR);
-  g.fillStyle = 'rgba(10,25,45,.82)';
-  g.fillRect(0, out.height - barH, out.width, barH);
+  // 胶片底
+  g.fillStyle = '#17110c'; g.fillRect(0, 0, out.width, out.height);
+  const ix = 76, iy = 58, iw = out.width - ix * 2, ih = 1088;
+  // 中心裁剪当前画面到照片区比例
+  const targetRatio = iw / ih;
+  let sw = canvas.width, sh = canvas.height, sx = 0, sy = 0;
+  if (sw / sh > targetRatio) { sw = sh * targetRatio; sx = (canvas.width - sw) / 2; }
+  else { sh = sw / targetRatio; sy = (canvas.height - sh) / 2; }
+  g.save();
+  g.beginPath(); g.rect(ix, iy, iw, ih); g.clip();
+  try { g.filter = 'sepia(.42) saturate(.78) contrast(1.06) brightness(1.04)'; } catch (e) {}
+  g.drawImage(canvas, sx, sy, sw, sh, ix, iy, iw, ih);
+  try { g.filter = 'none'; } catch (e) {}
+  // 暖黄老照片罩 + 漏光 + 暗角
+  const warm = g.createLinearGradient(0, iy, 0, iy + ih);
+  warm.addColorStop(0, 'rgba(255,190,90,.20)');
+  warm.addColorStop(.55, 'rgba(190,120,50,.08)');
+  warm.addColorStop(1, 'rgba(90,45,20,.24)');
+  g.fillStyle = warm; g.fillRect(ix, iy, iw, ih);
+  const leak = g.createRadialGradient(ix + iw * .92, iy + 40, 10, ix + iw * .92, iy + 40, 520);
+  leak.addColorStop(0, 'rgba(255,170,80,.42)'); leak.addColorStop(1, 'rgba(255,170,80,0)');
+  g.fillStyle = leak; g.fillRect(ix, iy, iw, ih);
+  const vig = g.createRadialGradient(out.width / 2, iy + ih / 2, ih * .32,
+                                     out.width / 2, iy + ih / 2, ih * .78);
+  vig.addColorStop(0, 'rgba(40,20,8,0)'); vig.addColorStop(1, 'rgba(40,20,8,.46)');
+  g.fillStyle = vig; g.fillRect(ix, iy, iw, ih);
+  // 胶片颗粒 + 划痕（确定性伪随机，每次成片略不同也无妨）
+  let seed = (Date.now() % 2147483647) || 7;
+  const rnd = () => (seed = seed * 1103515245 + 12345 & 0x7fffffff) / 0x7fffffff;
+  for (let i = 0; i < 2600; i++) {
+    g.fillStyle = rnd() < .5 ? 'rgba(255,240,210,.10)' : 'rgba(30,18,8,.12)';
+    g.fillRect(ix + rnd() * iw, iy + rnd() * ih, 1.8, 1.8);
+  }
+  g.strokeStyle = 'rgba(255,244,214,.16)'; g.lineWidth = 1.4;
+  for (let i = 0; i < 7; i++) {
+    const lx = ix + rnd() * iw;
+    g.beginPath(); g.moveTo(lx, iy + rnd() * 180);
+    g.lineTo(lx + (rnd() - .5) * 14, iy + ih - rnd() * 180); g.stroke();
+  }
+  g.restore();
+  // 胶片齿孔（左右两列）
+  g.fillStyle = '#f3e7cf';
+  for (let y = 34; y < out.height - 50; y += 74) {
+    roundRect(g, 22, y, 34, 46, 8); g.fill();
+    roundRect(g, out.width - 56, y, 34, 46, 8); g.fill();
+  }
+  g.strokeStyle = 'rgba(243,231,207,.85)'; g.lineWidth = 3;
+  g.strokeRect(ix, iy, iw, ih);
   const { y, m, day } = shanghaiDate();
   const min = shanghaiMin();
-  const time = y + '-' + String(m).padStart(2, '0') + '-' + String(day).padStart(2, '0') +
-    ' ' + String(Math.floor(min / 60)).padStart(2, '0') + ':' + String(Math.floor(min % 60)).padStart(2, '0');
-  g.fillStyle = '#fff'; g.textBaseline = 'middle';
-  g.font = 'bold ' + Math.round(21 * DPR) + 'px "PingFang SC","Microsoft YaHei",sans-serif';
-  g.textAlign = 'left';
-  g.fillText('谢承1 · 抖音 Xcheng1312', 18 * DPR, out.height - barH / 2);
-  g.textAlign = 'right';
-  g.font = Math.round(19 * DPR) + 'px "PingFang SC","Microsoft YaHei",sans-serif';
-  g.fillText('深州长江中学 · ' + photoLocation() + ' · ' + time, out.width - 18 * DPR, out.height - barH / 2);
+  const dateStr = y + '年' + m + '月' + day + '日';
+  const timeStr = String(Math.floor(min / 60)).padStart(2, '0') + ':' +
+                  String(min % 60).padStart(2, '0');
+  const cohortStr = me.cohort ? me.cohort + '届' : '那年夏天';
+  // 老相机日期戳（右下，橙色等宽字）
+  g.save();
+  g.translate(ix + iw - 26, iy + ih - 34); g.rotate(-.018);
+  g.fillStyle = 'rgba(255,138,42,.92)';
+  g.font = 'bold 40px "Courier New",monospace';
+  g.textAlign = 'right'; g.textBaseline = 'middle';
+  g.shadowColor = 'rgba(120,40,0,.55)'; g.shadowBlur = 5;
+  g.fillText("'" + String(y).slice(2) + ' ' + String(m).padStart(2, '0') + ' ' +
+             String(day).padStart(2, '0'), 0, 0);
+  g.restore();
+  // 怀旧文案贴纸（右上斜贴）
+  g.save();
+  g.translate(ix + iw - 168, iy + 66); g.rotate(.055);
+  g.font = '900 43px "KaiTi","STKaiti","PingFang SC",serif';
+  const stw = g.measureText(slogan).width + 52;
+  g.fillStyle = 'rgba(0,0,0,.28)'; roundRect(g, -stw / 2 + 4, -34 + 5, stw, 68, 14); g.fill();
+  g.fillStyle = '#fdf3d8'; roundRect(g, -stw / 2, -34, stw, 68, 14); g.fill();
+  g.strokeStyle = spot ? spot.color : '#c0392b'; g.lineWidth = 3.4;
+  roundRect(g, -stw / 2, -34, stw, 68, 14); g.stroke();
+  g.fillStyle = '#8a3b22'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(slogan, 0, 3);
+  g.restore();
+  // 校徽小贴纸（左上）
+  if (emblemReady) {
+    g.save();
+    g.beginPath(); g.arc(ix + 62, iy + 62, 46, 0, 7); g.clip();
+    g.drawImage(emblemImg, ix + 16, iy + 16, 92, 92);
+    g.restore();
+    g.strokeStyle = '#fdf3d8'; g.lineWidth = 4;
+    g.beginPath(); g.arc(ix + 62, iy + 62, 46, 0, 7); g.stroke();
+  }
+  // 底部胶片字幕区
+  const by = iy + ih;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = '#fdf3d8';
+  g.font = '900 58px "KaiTi","STKaiti","PingFang SC",serif';
+  g.fillText('深州长江中学', out.width / 2, by + 66);
+  g.font = '700 36px "PingFang SC","Microsoft YaHei",sans-serif';
+  g.fillStyle = '#f2c894';
+  g.fillText('📍 ' + label + ' · ' + slogan, out.width / 2, by + 126);
+  g.font = '30px "PingFang SC","Microsoft YaHei",sans-serif';
+  g.fillStyle = 'rgba(253,243,216,.86)';
+  g.fillText((me.name ? me.name + ' · ' : '') + cohortStr + ' · ' + dateStr + ' ' + timeStr,
+             out.width / 2, by + 176);
+  g.font = '700 29px "PingFang SC","Microsoft YaHei",sans-serif';
+  g.fillStyle = '#e8b93c';
+  g.fillText('谢承1 · 抖音 Xcheng1312', out.width / 2, by + 224);
+  // 快门闪光
+  const flash = $('photo-flash');
+  flash.classList.remove('hidden'); flash.classList.add('on');
+  setTimeout(() => { flash.classList.remove('on');
+    setTimeout(() => flash.classList.add('hidden'), 240); }, 60);
+  // 记进度
+  let firstTime = false;
+  if (spot && !photoDone.has(spot.id)) {
+    photoDone.add(spot.id); firstTime = true;
+    savePhotoProgress(); updatePhotoProgress();
+  }
+  photoCaptionText = '青春不散场 📸 在深州长江中学的「' + label + '」打卡啦！' +
+    slogan + '，' + cohortStr + '的回忆杀 #深州长江中学 #像素校园 #青春不散场' +
+    ' 作者谢承1 · 抖音 Xcheng1312';
+  const cap = $('photo-caption');
+  cap.textContent = photoCaptionText;
+  cap.classList.remove('hidden');
+  $('photo-copy').classList.remove('hidden');
   const url = out.toDataURL('image/png');
   $('photo-img').src = url;
-  $('photo-download').href = url;
+  const dl = $('photo-download');
+  dl.href = url;
+  dl.download = 'shen-zhou-' + (spot ? spot.id : 'campus') + '-' +
+    y + String(m).padStart(2, '0') + String(day).padStart(2, '0') + '.png';
   $('photo-modal').classList.remove('hidden');
+  if (spot) toast(firstTime
+    ? '📸 「' + label + '」打卡成功（' + photoDone.size + '/' + M.PHOTO_SPOTS.length + '）' +
+      (photoDone.size >= M.PHOTO_SPOTS.length ? '，集齐啦！' : '')
+    : '📸 又拍了一张「' + label + '」');
+}
+$('btn-photo').onclick = () => capturePhoto(null);
+$('photo-copy').onclick = async () => {
+  if (!photoCaptionText) return;
+  try {
+    await navigator.clipboard.writeText(photoCaptionText);
+    toast('📋 文案复制好了，发抖音/朋友圈粘上就行');
+  } catch (e) {
+    const ta = document.createElement('textarea');
+    ta.value = photoCaptionText; document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); toast('📋 文案复制好了'); }
+    catch (e2) { toast('长按上面的文案手动复制吧'); }
+    ta.remove();
+  }
 };
 $('photo-close').onclick = () => $('photo-modal').classList.add('hidden');
 $('photo-modal').addEventListener('click', e => {

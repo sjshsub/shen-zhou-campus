@@ -33,6 +33,7 @@
     <div id="schedule">🔔 作息加载中…</div>
     <div id="dongzhi" class="hidden"></div>
     <div id="checkin-progress"></div>
+    <div id="photo-progress"></div>
   </div>
   <div id="announce-bar" class="hidden">
     <span id="announce-text">📢</span>
@@ -57,6 +58,7 @@
     <button type="button" data-emote="clap" title="鼓掌">👏</button>
   </div>
   <button id="btn-checkin" type="button" class="hidden">📍 打卡</button>
+  <button id="btn-photo-spot" type="button" class="hidden">📸 打卡拍照</button>
   <button id="btn-phone" type="button" class="hidden">☎️ 打电话</button>
   <button id="btn-graffiti" type="button" class="hidden">✏️ 涂鸦墙</button>
   <button id="btn-note" type="button" class="hidden">留言</button>
@@ -159,13 +161,16 @@
   <div id="photo-modal" class="hidden">
     <div class="photo-card">
       <img id="photo-img" alt="校园照片">
+      <div id="photo-caption" class="hidden"></div>
       <div class="photo-btns">
-        <a id="photo-download" download="shen-zhou-campus.png">⬇️ 下载照片</a>
+        <a id="photo-download" download="shen-zhou-campus.png">⬇️ 保存照片</a>
+        <button id="photo-copy" type="button" class="hidden">📋 复制文案</button>
         <button id="photo-close" type="button">关闭</button>
       </div>
-      <p class="photo-tip">手机上也可以长按图片保存</p>
+      <p class="photo-tip">保存后可发抖音 / 朋友圈，手机上也可以长按图片保存</p>
     </div>
   </div>
+  <div id="photo-flash" class="hidden"></div>
   <div id="toast" class="hidden"></div>
   <div id="wake" class="hidden">
     <div class="wake-card">

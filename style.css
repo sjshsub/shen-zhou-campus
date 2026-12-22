@@ -528,3 +528,21 @@ input{font-family:inherit}
   padding:10px 0 8px;font-size:34px;line-height:1.1;cursor:pointer}
 .fruit-grid button:active{transform:scale(.95);background:#fff0da}
 .fruit-grid button span{display:block;font-size:14px;font-weight:700;color:#7a3b12;margin-top:2px}
+
+/* 网红拍照打卡点：进度 / 按钮 / 快门闪光 / 成片文案 */
+#photo-progress{font-size:12px;color:#ffb7cd;margin-top:3px;white-space:nowrap}
+#photo-progress:empty{display:none}
+#btn-photo-spot{position:fixed;left:50%;bottom:350px;transform:translateX(-50%);z-index:6;
+  background:linear-gradient(180deg,#ff7aa5,#e83e72);color:#fff;font-size:16px;font-weight:800;
+  padding:11px 26px;border:2px solid rgba(255,255,255,.55);border-radius:999px;
+  box-shadow:0 5px 16px rgba(200,40,90,.45);white-space:nowrap}
+#btn-photo-spot:active{transform:translateX(-50%) scale(.95)}
+#photo-flash{position:fixed;inset:0;z-index:45;background:#fff8ec;opacity:0;
+  pointer-events:none;transition:opacity .24s ease}
+#photo-flash.on{opacity:.92;transition:opacity .03s ease}
+#photo-caption{margin:11px auto 0;max-width:100%;background:#fff7d6;border:1px solid #eadfae;
+  border-radius:10px;padding:9px 12px;font-size:13.5px;line-height:1.55;color:#6b5320;
+  text-align:left;word-break:break-all}
+#photo-copy{background:#274b73;color:#fff;padding:11px 16px;font-size:15px;font-weight:700}
+.photo-card{max-height:92vh;overflow-y:auto}
+#photo-img{max-height:62vh;width:auto;max-width:100%}

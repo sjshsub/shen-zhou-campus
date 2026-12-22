@@ -19,7 +19,8 @@ const FENCE_SEGMENTS = [
   { x: 1394, y: 1000, w: 170, h: 48 }, // 操场升旗台台座（map-data TRACK_FLAG 同步，足球场南线与跑道之间）
   { x: 81, y: 3378, w: 252, h: 148 }, // 西电话墙（贴西墙，map-data PHONE_WALLS 同步）
   { x: 2857, y: 3378, w: 252, h: 148 }, // 东电话墙（贴东墙）
-  { x: 862, y: 1552, w: 38, h: 62 } // 厕所西侧单台电话（贴厕所西墙，小占地不挡路）
+  { x: 862, y: 1552, w: 38, h: 62 }, // 厕所西侧单台电话（贴厕所西墙，小占地不挡路）
+  { x: 1835, y: 3686, w: 430, h: 34 } // 青春纪念墙墙基（map-data MEMORIAL_WALL 同步）
 ];
 const fenceHits = (x, y, r) => FENCE_SEGMENTS.some(c => {
   const nx = Math.max(c.x, Math.min(x, c.x + c.w));

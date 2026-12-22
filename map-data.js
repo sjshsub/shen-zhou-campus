@@ -120,6 +120,12 @@
   var TRACK_FLAG = { cx: TRACK.cx, baseY: TRACK.cy + 265, w: 170, h: 48 };
   TRACK_FLAG.x = TRACK_FLAG.cx - TRACK_FLAG.w / 2;
   TRACK_FLAG.y = TRACK_FLAG.baseY - TRACK_FLAG.h;
+  /* 青春纪念墙（专属怀念打卡地）：主楼前广场东侧，老照片墙 + 毕业季布置 +
+     怀旧相框，专门站前面拍照发抖音。cx 中心、baseY 墙基底边，墙基占地即碰撞，
+     南侧红毯站位拍照；原版寻宝打卡不受影响。 */
+  var MEMORIAL_WALL = { cx: 2050, baseY: 3720, w: 430, h: 34 };
+  MEMORIAL_WALL.x = MEMORIAL_WALL.cx - MEMORIAL_WALL.w / 2;
+  MEMORIAL_WALL.y = MEMORIAL_WALL.baseY - MEMORIAL_WALL.h;
   // 东侧篮球场区：位置按 SCALE，场地宽 x1.2、高 x1.3
   var COURTS = { x: px(1760), y: px(300), w: 456, h: 650 };
 
@@ -262,7 +268,8 @@
    .concat([{ x:AUTHOR_NPC.x - 15, y:AUTHOR_NPC.y - 12, w:30, h:24 }]) // 作者NPC小碰撞
    .concat([{ x:GAOKAO_SIGN.x, y:GAOKAO_SIGN.y, w:GAOKAO_SIGN.w, h:GAOKAO_SIGN.h }]) // 高考倒计时牌底座
    .concat([{ x:FRUIT_STALLS.x, y:FRUIT_STALLS.y, w:FRUIT_STALLS.w, h:FRUIT_STALLS.h }]) // 水果窗口整排
-   .concat([{ x:TRACK_FLAG.x, y:TRACK_FLAG.y, w:TRACK_FLAG.w, h:TRACK_FLAG.h }]); // 操场升旗台台座
+   .concat([{ x:TRACK_FLAG.x, y:TRACK_FLAG.y, w:TRACK_FLAG.w, h:TRACK_FLAG.h }]) // 操场升旗台台座
+   .concat([{ x:MEMORIAL_WALL.x, y:MEMORIAL_WALL.y, w:MEMORIAL_WALL.w, h:MEMORIAL_WALL.h }]); // 青春纪念墙墙基
 
   function colliders() {
     return BUILDINGS.map(function (b) { return { x:b.x, y:b.y, w:b.w, h:b.h }; })
@@ -535,9 +542,43 @@
     return null;
   }
 
+  /* 网红拍照打卡点：地面相机标记站位 (x,y) + 自动构图中心 (focusX,focusY)。
+     与上面的寻宝打卡分开计数；站在 radius 内出现「📸 打卡拍照」，
+     拍照时镜头自动拉到构图中心，成片带边框贴纸，可保存发抖音/朋友圈。
+     frameW 为构图希望纳入的画面宽度（世界像素），越大镜头拉得越远。 */
+  var PHOTO_SPOTS = [
+    { id:'photo-gate', label:'学校大门', slogan:'回学校啦！', color:'#e0342c',
+      x:SPAWN.x, y:SPAWN.y, focusX:SPAWN.x, focusY:SPAWN.y + 58, radius:175, frameW:820 },
+    { id:'photo-wall', label:'留言墙', slogan:'把青春贴在墙上', color:'#e88ca0',
+      x:WALL.cx + 142, y:WALL.cy + 92, focusX:WALL.cx + 72, focusY:WALL.cy - 8, radius:175, frameW:700 },
+    { id:'photo-stone', label:'红字石墙', slogan:'青春不散场', color:'#c0392b',
+      x:px(1100), y:px(2355) + 75, focusX:px(1100), focusY:px(2355) - 6, radius:175, frameW:760 },
+    { id:'photo-main', label:'主楼前', slogan:'那年夏天', color:'#d96a35',
+      x:px(1100), y:3688, focusX:px(1100), focusY:3346, radius:185, frameW:1040 },
+    { id:'photo-statue', label:'陶行知雕像', slogan:'捧着一颗心来', color:'#7a9a5b',
+      x:STATUE.cx, y:STATUE.baseY + 86, focusX:STATUE.cx, focusY:STATUE.baseY - 92, radius:170, frameW:620 },
+    { id:'photo-gaokao', label:'高考倒计时牌', slogan:'那年我们一起高考', color:'#e0342c',
+      x:GAOKAO_SIGN.cx - 118, y:GAOKAO_SIGN.baseY + 13,
+      focusX:GAOKAO_SIGN.cx - 18, focusY:GAOKAO_SIGN.baseY - 76, radius:175, frameW:620 },
+    { id:'photo-track-flag', label:'操场升旗台', slogan:'操场上的风', color:'#2e7d4f',
+      x:TRACK_FLAG.cx, y:TRACK_FLAG.baseY + 82,
+      focusX:TRACK_FLAG.cx, focusY:TRACK_FLAG.baseY - 62, radius:180, frameW:760 },
+    { id:'photo-basketball', label:'篮球场', slogan:'青春在球场', color:'#e67e22',
+      x:COURTS.x - 72, y:COURTS.y + COURTS.h / 2,
+      focusX:COURTS.x + COURTS.w / 2 - 36, focusY:COURTS.y + COURTS.h / 2, radius:185, frameW:820 },
+    { id:'photo-memorial', label:'青春纪念墙', slogan:'时光不老 · 青春不散场', color:'#b03a5b',
+      x:MEMORIAL_WALL.cx, y:MEMORIAL_WALL.baseY + 108,
+      focusX:MEMORIAL_WALL.cx, focusY:MEMORIAL_WALL.baseY - 92, radius:190, frameW:780 }
+  ];
+  function photoSpotById(id) {
+    for (var i = 0; i < PHOTO_SPOTS.length; i++) if (PHOTO_SPOTS[i].id === id) return PHOTO_SPOTS[i];
+    return null;
+  }
+
   return { SCALE:SCALE, WORLD:WORLD, SPAWN:SPAWN, WALL:WALL, AUTHOR_NPC:AUTHOR_NPC, BUILDINGS:BUILDINGS,
            CHECKINS:CHECKINS, checkinById:checkinById,
-           STATUE:STATUE, GAOKAO_SIGN:GAOKAO_SIGN, FRUIT_STALLS:FRUIT_STALLS, TRACK:TRACK, TRACK_FLAG:TRACK_FLAG, COURTS:COURTS, TT_TABLES:TT_TABLES,
+           PHOTO_SPOTS:PHOTO_SPOTS, photoSpotById:photoSpotById,
+           STATUE:STATUE, MEMORIAL_WALL:MEMORIAL_WALL, GAOKAO_SIGN:GAOKAO_SIGN, FRUIT_STALLS:FRUIT_STALLS, TRACK:TRACK, TRACK_FLAG:TRACK_FLAG, COURTS:COURTS, TT_TABLES:TT_TABLES,
            GREENBELT:GREENBELT, FENCE:FENCE, PHONE_WALLS:PHONE_WALLS,
            phoneWallById:phoneWallById, phoneById:phoneById, nearPhoneWall:nearPhoneWall, BASKETBALL:BASKETBALL, BADMINTON:BADMINTON,
            ZONES:ZONES, zoneById:zoneById, nearZone:nearZone, zoneSpot:zoneSpot,
