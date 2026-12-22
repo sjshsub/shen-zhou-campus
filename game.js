@@ -606,12 +606,26 @@ function drawFurniture(g, f) {
       R(f.x + 10, f.y + f.h - 5, 10, 7, '#7a5a38'); R(f.x + f.w - 20, f.y + f.h - 5, 10, 7, '#7a5a38'); break;
     case 'bunk': case 'bed': {
       R(f.x, f.y, f.w, f.h, '#7a8aa0');                                   // 床架
-      R(f.x + 5, f.y + 5, f.w - 10, f.h - 10, '#f2f0e6');                 // 床垫
-      R(f.x + 8, f.y + 10, 34, f.h - 20, '#ffffff');                       // 枕头
-      R(f.x + 48, f.y + 8, f.w - 58, f.h - 16, f.kind === 'bunk' ? '#4a6b9e' : '#7fb3c8'); // 被子
-      if (f.kind === 'bunk') { R(f.x, f.y, f.w, 14, '#5d718c');           // 上铺沿
-        g.strokeStyle = '#5d718c'; g.lineWidth = 4;
-        g.beginPath(); g.moveTo(f.x + f.w - 14, f.y + 14); g.lineTo(f.x + f.w - 14, f.y + f.h); g.stroke(); }
+      if (f.kind === 'bunk') { // 上下铺：上下两层床垫/枕头/被子，中间床板分隔
+        const mid = f.y + f.h / 2;
+        [f.y + 4, mid + 3].forEach((yy, layer) => {
+          R(f.x + 5, yy, f.w - 10, f.h / 2 - 8, '#f2f0e6');               // 床垫
+          R(f.x + 8, yy + 4, 34, f.h / 2 - 16, '#ffffff');                 // 枕头
+          R(f.x + 48, yy + 3, f.w - 58, f.h / 2 - 14, layer ? '#4a6b9e' : '#5d82b5'); // 被子
+        });
+        R(f.x, mid - 3, f.w, 6, '#5d718c');                               // 床板
+        g.strokeStyle = '#5d718c'; g.lineWidth = 4;                       // 爬梯
+        [f.x + f.w - 24, f.x + f.w - 10].forEach(xx => {
+          g.beginPath(); g.moveTo(xx, f.y + 4); g.lineTo(xx, f.y + f.h - 4); g.stroke(); });
+        for (let i = 1; i < 4; i++) {
+          g.beginPath(); g.moveTo(f.x + f.w - 24, f.y + i * f.h / 4);
+          g.lineTo(f.x + f.w - 10, f.y + i * f.h / 4); g.stroke();
+        }
+      } else {
+        R(f.x + 5, f.y + 5, f.w - 10, f.h - 10, '#f2f0e6');               // 床垫
+        R(f.x + 8, f.y + 10, 34, f.h - 20, '#ffffff');                     // 枕头
+        R(f.x + 48, f.y + 8, f.w - 58, f.h - 16, '#7fb3c8');               // 被子
+      }
       break; }
     case 'wardrobe': case 'cabinet': case 'locker': case 'medicine': case 'fridge': {
       const body = { wardrobe:'#8a6b4a', cabinet:'#9a7a52', locker:'#7a8aa0',
@@ -708,6 +722,14 @@ function drawFurniture(g, f) {
       R(cx - 24, f.y + 8, 48, 18, '#dfe6e8');
       R(f.x + 10, f.y + f.h - 34, f.w - 20, 24, '#7fb3a0');               // 隔间门下沿
       break; }
+    case 'urinal': { // 男厕小便池
+      R(f.x, f.y, f.w, f.h, '#dfe6e8');
+      g.fillStyle = '#ffffff'; g.beginPath(); g.ellipse(cx, cy + 4, 26, 24, 0, 0, 7); g.fill();
+      g.strokeStyle = '#aebfc6'; g.lineWidth = 3;
+      g.beginPath(); g.ellipse(cx, cy + 4, 26, 24, 0, 0, 7); g.stroke();
+      R(cx - 14, f.y + 6, 28, 12, '#c8d4da');                             // 冲水箱
+      g.fillStyle = '#8a94a0'; g.beginPath(); g.arc(cx, cy + 14, 5, 0, 7); g.fill();
+      break; }
     case 'mirror':
       R(f.x, f.y, f.w, f.h, 'rgba(190,225,240,.85)');
       g.strokeStyle = '#8a94a0'; g.lineWidth = 3; g.strokeRect(f.x, f.y, f.w, f.h);
@@ -782,6 +804,29 @@ function drawEntranceDoors(g) {
   M.ENTRANCES.forEach(e => {
     const near = entered && me.scene === 'outdoor' &&
       Math.hypot(me.x - e.doorX, me.y - e.doorY) <= 120;
+    if (e.side) { // 厕所侧门（朝校园一侧立面）：男北女南，门旁挂「男/女」牌
+      const out = e.side === 'east' ? 1 : -1; // 朝外方向
+      const px = out > 0 ? e.doorX - 34 : e.doorX; // 门板在立面内侧
+      g.fillStyle = near ? '#8a5a2e' : '#5a3d28';
+      g.fillRect(px, e.doorY - 24, 34, 48);
+      g.fillStyle = 'rgba(255,255,255,.16)'; g.fillRect(px, e.doorY - 24, 34, 6);
+      g.fillStyle = '#e8b93c'; g.beginPath();
+      g.arc(e.doorX - out * 8, e.doorY, 3.4, 0, 7); g.fill();
+      g.fillStyle = 'rgba(90,70,50,.5)'; // 门前台阶
+      g.fillRect(out > 0 ? e.doorX : e.doorX - 14, e.doorY - 30, 14, 60);
+      const sx = e.doorX + out * 26, sy = e.doorY - 46; // 标识牌
+      g.fillStyle = e.sign === '男' ? '#2e6fb0' : '#c05a7a';
+      roundRect(g, sx - 17, sy - 17, 34, 34, 7); g.fill();
+      g.strokeStyle = '#ffffff'; g.lineWidth = 2.4;
+      roundRect(g, sx - 17, sy - 17, 34, 34, 7); g.stroke();
+      g.fillStyle = '#fff'; g.font = 'bold 21px "PingFang SC","Microsoft YaHei",sans-serif';
+      g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(e.sign, sx, sy + 1);
+      if (near) {
+        g.strokeStyle = 'rgba(255,210,63,.9)'; g.lineWidth = 3;
+        roundRect(g, px - 5, e.doorY - 30, 44, 60, 7); g.stroke();
+      }
+      return;
+    }
     g.fillStyle = near ? '#8a5a2e' : '#5a3d28';
     g.fillRect(e.doorX - 19, e.doorY - 38, 38, 38);
     g.fillStyle = 'rgba(255,255,255,.16)'; g.fillRect(e.doorX - 19, e.doorY - 38, 38, 6);

@@ -177,6 +177,7 @@
     classroom: { label:'教室', w:980, h:660, floor:'#dcc79e', floor2:'#d0b98c', wall:'#f4ecd6', accent:'#2e5d4b' },
     canteen:   { label:'食堂', w:1020, h:680, floor:'#e8ddc8', floor2:'#dccfb2', wall:'#f7efdc', accent:'#c0452f' },
     dorm:      { label:'宿舍', w:900, h:620, floor:'#d8c2a0', floor2:'#cbb28c', wall:'#f2e8d2', accent:'#66788f' },
+    dorm8:     { label:'宿舍', w:900, h:620, floor:'#d8c2a0', floor2:'#cbb28c', wall:'#f2e8d2', accent:'#66788f' },
     market:    { label:'超市', w:940, h:640, floor:'#e3e8ea', floor2:'#d2dade', wall:'#eef4f2', accent:'#1f8a80' },
     library:   { label:'藏书室', w:940, h:640, floor:'#d9c096', floor2:'#cbae7e', wall:'#f0e4c8', accent:'#8a6b4a' },
     bookstore: { label:'书店', w:800, h:580, floor:'#e0cda6', floor2:'#d2ba8e', wall:'#f4ead2', accent:'#c98a2d' },
@@ -184,7 +185,8 @@
     hall:      { label:'主楼大厅', w:1020, h:660, floor:'#e9dfc6', floor2:'#dbcdaa', wall:'#f8f1de', accent:'#e8732a' },
     equipment: { label:'器材室·更衣室', w:900, h:620, floor:'#d5d8d2', floor2:'#c2c7c0', wall:'#ecefe8', accent:'#7a8aa0' },
     bath:      { label:'洗澡间·水房', w:940, h:620, floor:'#d7e6ea', floor2:'#c2d8de', wall:'#eaf3f5', accent:'#3d8fa8' },
-    toilet:    { label:'厕所', w:800, h:580, floor:'#e2e8e6', floor2:'#cfdad6', wall:'#eef3f1', accent:'#8b97a5' },
+    'toilet-m': { label:'男厕所', w:800, h:580, floor:'#e2e8e6', floor2:'#cfdad6', wall:'#eef3f1', accent:'#3a6ea8' },
+    'toilet-f': { label:'女厕所', w:800, h:580, floor:'#e8e4e6', floor2:'#d8ced2', wall:'#f3eef0', accent:'#c05a7a' },
     guard:     { label:'门卫室', w:680, h:520, floor:'#dcc7a4', floor2:'#cdb48e', wall:'#f2e8d2', accent:'#a8432f' }
   };
   function buildInterior(type) {
@@ -224,6 +226,20 @@
         Seat('eat-' + r + '-' + c + 'n', tcx, tcy - 66, 'sit', 'eat', '坐下吃饭', 'down', tcx - 88, tcy - 82);
         Seat('eat-' + r + '-' + c + 's', tcx, tcy + 66, 'sit', 'eat', '坐下吃饭', 'up', tcx + 88, tcy + 82);
       }); });
+    } else if (type === 'dorm8') {
+      // 学生宿舍：一间4个上下铺，共8个床位（上/下铺都可躺）
+      F('wardrobe', 330, 34, 240, 56);
+      [140, 330].forEach(function (by, r) {
+        F('bunk', 52, by, 176, 92);
+        Seat('bed-l' + r + '-upper', 185, by + 24, 'lie', 'rest', '躺下休息（上铺）', 'right', 266, by + 24);
+        Seat('bed-l' + r + '-lower', 185, by + 68, 'lie', 'rest', '躺下休息（下铺）', 'right', 266, by + 68);
+        F('bunk', 672, by, 176, 92);
+        Seat('bed-r' + r + '-upper', 715, by + 24, 'lie', 'rest', '躺下休息（上铺）', 'left', 634, by + 24);
+        Seat('bed-r' + r + '-lower', 715, by + 68, 'lie', 'rest', '躺下休息（下铺）', 'left', 634, by + 68);
+      });
+      F('desk', 370, 470, 160, 56);
+      Seat('dorm-desk', 450, 552, 'sit', 'study', '坐下写作业', 'up', 532, 552);
+      F('plant', 286, 52, 44, 44); F('plant', 580, 52, 44, 44);
     } else if (type === 'dorm') {
       F('wardrobe', 330, 34, 240, 56);
       [128, 268, 408].forEach(function (by, r) {
@@ -301,11 +317,17 @@
       Seat('bath-bench', 470, 374, 'sit', 'rest', '坐下休息', 'up', 470, 410);
       for (i = 0; i < 6; i++) F('sink', 78 + i * 136, 492, 104, 58, { faucet:true });
       F('poster', 390, 408, 160, 52, { collide:false, text:'节约用水' });
-    } else if (type === 'toilet') {
-      for (i = 0; i < 5; i++) F('stall', 66 + i * 138, 56, 122, 150);
+    } else if (type === 'toilet-m' || type === 'toilet-f') {
+      var male = type === 'toilet-m';
+      if (male) {
+        for (i = 0; i < 4; i++) F('stall', 56 + i * 132, 56, 116, 150);
+        for (i = 0; i < 4; i++) F('urinal', 612, 66 + i * 92, 104, 72);
+      } else {
+        for (i = 0; i < 6; i++) F('stall', 48 + i * 120, 56, 106, 150);
+      }
       for (i = 0; i < 4; i++) F('sink', 120 + i * 150, 452, 104, 58);
       F('mirror', 120, 396, 554, 40, { collide:false });
-      F('poster', 330, 280, 140, 50, { collide:false, text:'来也匆匆' });
+      F('poster', 315, 280, 170, 50, { collide:false, text: male ? '男厕所' : '女厕所' });
     } else if (type === 'guard') {
       F('desk', 240, 190, 200, 60);
       Seat('guard-chair', 340, 276, 'sit', 'rest', '坐下值班', 'up', 424, 276);
@@ -321,9 +343,10 @@
   Object.keys(INTERIOR_TYPES).forEach(function (k) { INTERIORS[k] = buildInterior(k); });
   // 建筑 -> 室内类型
   function interiorTypeOf(id) {
-    if (id.indexOf('teacher') === 0 || id.indexOf('dorm') === 0) return 'dorm';
+    if (id.indexOf('teacher') === 0) return 'dorm';
+    if (id.indexOf('dorm') === 0) return 'dorm8';
     if (id.indexOf('teach') === 0) return 'classroom';
-    if (id.indexOf('wc-') === 0) return 'toilet';
+    if (id.indexOf('wc-') === 0) return null; // 厕所男女双门，见下方 ENTRANCES 特殊处理
     return { canteen:'canteen', market:'market', library:'library', bookstore:'bookstore',
       clinic:'clinic', main:'hall', changing:'equipment', bathhouse:'bath', guard:'guard' }[id] || null;
   }
@@ -334,8 +357,18 @@
     if (b.id === 'teach-dorm-link') {
       ENTRANCES.push({ id:'teach-link', building:b.id, label:'教学楼', type:'classroom',
         doorX: Math.round(b.x + b.w * 0.24), doorY: b.y + b.h });
-      ENTRANCES.push({ id:'dorm-link', building:b.id, label:'宿舍楼', type:'dorm',
+      ENTRANCES.push({ id:'dorm-link', building:b.id, label:'宿舍楼', type:'dorm8',
         doorX: Math.round(b.x + b.w * 0.74), doorY: b.y + b.h });
+      return;
+    }
+    if (b.id.indexOf('wc-') === 0) {
+      // 厕所分两个入口：朝校园一侧立面北段男厕、南段女厕，场景互不相通
+      var side = b.id === 'wc-west' ? 'east' : 'west';
+      var dx = side === 'east' ? b.x + b.w : b.x;
+      ENTRANCES.push({ id:b.id + '-male', building:b.id, label:'男厕所', type:'toilet-m',
+        doorX: dx, doorY: Math.round(b.y + b.h * 0.30), side:side, sign:'男' });
+      ENTRANCES.push({ id:b.id + '-female', building:b.id, label:'女厕所', type:'toilet-f',
+        doorX: dx, doorY: Math.round(b.y + b.h * 0.70), side:side, sign:'女' });
       return;
     }
     var type = interiorTypeOf(b.id);
