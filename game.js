@@ -134,8 +134,10 @@ const trees = [];
     const onRoad = Math.abs(x - 1100 * M.SCALE) < 160 || Math.abs(y - 1115 * M.SCALE) < 80;
     const st = M.STATUE;
     const nearStatue = Math.abs(x - st.cx) < 120 && y > st.baseY - 210 && y < st.baseY + 50;
+    const gs = M.GAOKAO_SIGN;
+    const nearGaokao = Math.abs(x - gs.cx) < 150 && y > gs.baseY - 280 && y < gs.baseY + 60;
     const inSports = (x > 1440 * M.SCALE && x < M.WORLD.w - 40 && y > 280 * M.SCALE && y < 930 * M.SCALE); // 羽毛球场+篮球场+乒乓球桌区+绿化带
-    if (inTrack || onRoad || nearStatue || inSports || M.hits(x, y, 26)) continue;
+    if (inTrack || onRoad || nearStatue || nearGaokao || inSports || M.hits(x, y, 26)) continue;
     trees.push({ x, y, s: .8 + rnd() * .7 });
   }
 })();
@@ -385,6 +387,90 @@ function drawStatue(g) {
   g.fillStyle = '#5a564c';
   g.fillRect(cx - 7.5, fy - 88, 2, 2); g.fillRect(cx + 5.5, fy - 88, 2, 2); // 眼
   g.fillRect(cx - 4, fy - 78, 8, 2); // 嘴
+}
+
+/* 高考倒计时牌（照实物：红圆盘雕塑 + 白圆盘校名 + 灰圆盘红字 + LED 天数
+   + 红底座「崇德笃学 追求卓越」）。天数按真实日期（上海时区、服务端校时）
+   算到下一次高考（每年 6 月 7 日，过了自动算下一年）；高考当天显示 0 天。 */
+function gaokaoInfo() {
+  const { y, m, day } = shanghaiDate();
+  let gy = y;
+  if (Date.UTC(y, m - 1, day) > Date.UTC(y, 5, 7)) gy = y + 1; // 6月7日已过 -> 明年
+  const days = Math.round((Date.UTC(gy, 5, 7) - Date.UTC(y, m - 1, day)) / 86400000);
+  return { days, year: gy };
+}
+function drawGaokaoSign(g, now) {
+  const s = M.GAOKAO_SIGN, cx = s.cx, baseY = s.baseY;
+  const info = gaokaoInfo();
+  // 地面砖台 + 阴影
+  g.fillStyle = 'rgba(0,0,0,.2)';
+  g.beginPath(); g.ellipse(cx + 6, baseY + 8, 108, 15, 0, 0, 7); g.fill();
+  g.fillStyle = '#cbb99a'; g.fillRect(cx - 104, baseY - 6, 208, 16);
+  g.fillStyle = '#b3a07e'; g.fillRect(cx - 104, baseY + 6, 208, 4);
+  // 红色椭圆底座 + 白字校训
+  g.fillStyle = '#c2241e';
+  g.beginPath(); g.ellipse(cx, baseY - 16, 96, 24, 0, 0, 7); g.fill();
+  g.fillStyle = '#a81a16';
+  g.beginPath(); g.ellipse(cx, baseY - 8, 96, 20, 0, Math.PI * .08, Math.PI * .92); g.fill();
+  g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = 'bold 17px "PingFang SC","Microsoft YaHei",sans-serif';
+  g.fillText('崇德笃学 追求卓越', cx, baseY - 13);
+  // 支柱（灰色梯形座）
+  g.fillStyle = '#7d838a';
+  g.beginPath(); g.moveTo(cx - 34, baseY - 30); g.lineTo(cx + 34, baseY - 30);
+  g.lineTo(cx + 16, baseY - 66); g.lineTo(cx - 16, baseY - 66); g.closePath(); g.fill();
+  // 红色大圆盘（主体，右上探出）
+  g.fillStyle = '#d92b24';
+  g.beginPath(); g.arc(cx + 14, baseY - 168, 92, 0, 7); g.fill();
+  g.fillStyle = 'rgba(0,0,0,.14)';
+  g.beginPath(); g.arc(cx + 14, baseY - 168, 92, Math.PI * .15, Math.PI * .75);
+  g.arc(cx + 14, baseY - 168, 76, Math.PI * .75, Math.PI * .15, true); g.closePath(); g.fill();
+  // 白色圆盘（左上，校徽+校名）
+  g.fillStyle = '#f4f6f5';
+  g.beginPath(); g.arc(cx - 44, baseY - 224, 58, 0, 7); g.fill();
+  g.strokeStyle = 'rgba(0,0,0,.12)'; g.lineWidth = 2;
+  g.beginPath(); g.arc(cx - 44, baseY - 224, 58, 0, 7); g.stroke();
+  g.strokeStyle = '#2e7d5b'; g.lineWidth = 2.4; // 校徽小圆
+  g.beginPath(); g.arc(cx - 44, baseY - 248, 14, 0, 7); g.stroke();
+  g.fillStyle = '#c0392b'; g.font = 'bold 16px "KaiTi","STKaiti",serif';
+  g.fillText('长', cx - 44, baseY - 247);
+  g.fillStyle = '#1d4d3a'; g.font = 'bold 17px "KaiTi","STKaiti",serif';
+  g.fillText('深州长江中学', cx - 44, baseY - 220);
+  g.fillStyle = '#5a6a62'; g.font = '6.5px sans-serif';
+  g.fillText('SHENZHOU CHANGJIANG MIDDLE SCHOOL', cx - 44, baseY - 206);
+  // 灰色圆盘（正面主体）
+  const gy2 = baseY - 150;
+  g.fillStyle = '#848b91';
+  g.beginPath(); g.arc(cx, gy2, 82, 0, 7); g.fill();
+  g.fillStyle = 'rgba(255,255,255,.16)';
+  g.beginPath(); g.arc(cx - 22, gy2 - 30, 46, 0, 7); g.fill();
+  g.strokeStyle = 'rgba(0,0,0,.2)'; g.lineWidth = 2;
+  g.beginPath(); g.arc(cx, gy2, 82, 0, 7); g.stroke();
+  // 红字「距离高考还有」
+  g.fillStyle = '#e0342c'; g.font = '900 27px "PingFang SC","Microsoft YaHei",sans-serif';
+  g.fillText('距离高考还有', cx, gy2 - 42);
+  // LED 屏：黑底红字大数字 + 天（轻微呼吸发光）
+  const ledW = 118, ledH = 52, ledX = cx - ledW / 2 - 8, ledY = gy2 - 20;
+  g.fillStyle = '#14100e'; roundRect(g, ledX, ledY, ledW, ledH, 5); g.fill();
+  g.strokeStyle = '#3a3430'; g.lineWidth = 3; roundRect(g, ledX, ledY, ledW, ledH, 5); g.stroke();
+  const glow = .75 + .25 * Math.sin(now / 600);
+  g.save();
+  g.shadowColor = 'rgba(255,59,47,' + glow + ')'; g.shadowBlur = 13;
+  g.fillStyle = '#ff3b2f';
+  g.font = '900 42px "Courier New",monospace';
+  g.fillText(String(info.days), ledX + ledW / 2, ledY + ledH / 2 + 2);
+  g.restore();
+  g.fillStyle = '#e0342c'; g.font = '900 24px "PingFang SC","Microsoft YaHei",sans-serif';
+  g.fillText('天', ledX + ledW + 20, ledY + ledH / 2 + 2);
+  g.font = 'italic bold 13px sans-serif'; g.fillStyle = '#c2241e';
+  g.fillText('Days', ledX + ledW + 22, ledY + 6);
+  // 屏下小字：高考日期
+  g.fillStyle = '#f2f2f2'; g.font = 'bold 14px "PingFang SC","Microsoft YaHei",sans-serif';
+  g.fillText(info.days === 0 ? '今天高考 · 高考必胜！' : info.year + '年6月7日 · 高考必胜', cx, gy2 + 52);
+}
+function nearGaokaoSign() {
+  return entered && me.scene === 'outdoor' &&
+    Math.hypot(me.x - M.GAOKAO_SIGN.cx, me.y - (M.GAOKAO_SIGN.baseY - 60)) <= M.GAOKAO_SIGN.radius;
 }
 function drawGate(g) {
   const gx = Math.round(1100 * M.SCALE), gy = Math.round(2956 * M.SCALE);
@@ -788,6 +874,61 @@ function seatOf(p) {
   const L = ent && M.INTERIORS[ent.type];
   return L ? L.seats.find(s => s.id === p.seat) || null : null;
 }
+/* 作者 NPC「谢承1」：大门口迎客，校服小人+金色名字牌，定时挥手，
+   欢迎气泡按 Date.now() 确定性轮播（所有人同一句）；打招呼回应由服务端广播 */
+let authorNpcReply = null; // {text, kind, at}
+function drawAuthorNpc(g, now) {
+  const n = M.AUTHOR_NPC;
+  g.fillStyle = 'rgba(0,0,0,.25)';
+  g.beginPath(); g.ellipse(n.x, n.y + 3, 15, 6, 0, 0, 7); g.fill();
+  drawAvatar(g, n.x, n.y, { gender:'male', hair:'m1', dir:'down', walk:0, scale:1.12 });
+  const replyAge = authorNpcReply ? now - authorNpcReply.at : 1e9;
+  const replying = replyAge < 4200;
+  const waving = replying ? authorNpcReply.kind === 'wave' : (now % 6000) < 1900;
+  if (waving) { // 挥手臂 + 👋
+    const wa = Math.sin(now / 90) * .7;
+    g.strokeStyle = '#f2c79b'; g.lineWidth = 6; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(n.x + 12, n.y - 30);
+    g.lineTo(n.x + 12 + Math.sin(wa) * 22, n.y - 58 - Math.cos(wa) * 8); g.stroke();
+    g.font = '30px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('👋', n.x + 36, n.y - 92 - Math.abs(Math.sin(now / 320)) * 6);
+  }
+  if (replying && authorNpcReply.kind === 'heart') { // 比心爱心飘
+    g.font = '20px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    for (let i = 0; i < 3; i++) {
+      const hx = n.x - 24 + i * 24, hy = n.y - 78 - ((replyAge / 14 + i * 22) % 44);
+      g.globalAlpha = Math.max(0, 1 - ((replyAge / 14 + i * 22) % 44) / 44);
+      g.fillText('❤️', hx, hy);
+    }
+    g.globalAlpha = 1;
+  }
+  // 金色名字牌
+  const tag = '⭐ 谢承1 · 作者';
+  g.font = 'bold 18px "PingFang SC","Microsoft YaHei",sans-serif';
+  const tw = g.measureText(tag).width + 20;
+  g.fillStyle = 'rgba(184,134,11,.95)';
+  roundRect(g, n.x - tw / 2, n.y - 88, tw, 30, 8); g.fill();
+  g.strokeStyle = '#ffe9a8'; g.lineWidth = 2;
+  roundRect(g, n.x - tw / 2, n.y - 88, tw, 30, 8); g.stroke();
+  g.fillStyle = '#fff8e1'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(tag, n.x, n.y - 72);
+  // 欢迎/回应气泡
+  const line = replying ? authorNpcReply.text
+    : n.lines[Math.floor(now / 4200) % n.lines.length];
+  g.font = '16px "PingFang SC","Microsoft YaHei",sans-serif';
+  const bw = g.measureText(line).width + 24, bh = 34;
+  const bubY = n.y - 96 - bh;
+  g.fillStyle = 'rgba(255,255,255,.96)';
+  roundRect(g, n.x - bw / 2, bubY, bw, bh, 10); g.fill();
+  g.beginPath();
+  g.moveTo(n.x - 7, bubY + bh - 1); g.lineTo(n.x + 7, bubY + bh - 1); g.lineTo(n.x, bubY + bh + 9);
+  g.closePath(); g.fill();
+  g.fillStyle = '#26303a'; g.fillText(line, n.x, bubY + bh / 2 + 1);
+}
+function nearAuthorNpc() {
+  return entered && me.scene === 'outdoor' &&
+    Math.hypot(me.x - M.AUTHOR_NPC.x, me.y - M.AUTHOR_NPC.y) <= M.AUTHOR_NPC.radius;
+}
 function drawNPC(g, n, now) {
   g.fillStyle = 'rgba(0,0,0,.25)';
   g.beginPath(); g.ellipse(n.x, n.y + 3, 15, 6, 0, 0, 7); g.fill();
@@ -1069,15 +1210,15 @@ function drawEntranceDoors(g) {
   M.ENTRANCES.forEach(e => {
     const near = entered && me.scene === 'outdoor' &&
       Math.hypot(me.x - e.doorX, me.y - e.doorY) <= 120;
-    if (e.side === 'north') { // 栅栏带内厕所朝北门：门板在北立面内侧，牌挂门旁屋顶上
+    if (e.side === 'south') { // 栅栏带外厕所朝南门：门板在南立面内侧，牌挂门旁
       g.fillStyle = near ? '#8a5a2e' : '#5a3d28';
-      g.fillRect(e.doorX - 19, e.doorY, 38, 38);
-      g.fillStyle = 'rgba(255,255,255,.16)'; g.fillRect(e.doorX - 19, e.doorY, 38, 6);
+      g.fillRect(e.doorX - 19, e.doorY - 38, 38, 38);
+      g.fillStyle = 'rgba(255,255,255,.16)'; g.fillRect(e.doorX - 19, e.doorY - 38, 38, 6);
       g.fillStyle = '#e8b93c'; g.beginPath();
-      g.arc(e.doorX + 11, e.doorY + 20, 3.4, 0, 7); g.fill();
-      g.fillStyle = 'rgba(90,70,50,.5)'; // 门前台阶（北道栅栏一侧）
-      g.fillRect(e.doorX - 30, e.doorY - 12, 60, 12);
-      const sx = e.doorX + 42, sy = e.doorY + 19; // 标识牌
+      g.arc(e.doorX + 11, e.doorY - 18, 3.4, 0, 7); g.fill();
+      g.fillStyle = 'rgba(90,70,50,.5)'; // 门前台阶（北道栅栏一侧走廊）
+      g.fillRect(e.doorX - 30, e.doorY, 60, 12);
+      const sx = e.doorX + 42, sy = e.doorY - 19; // 标识牌
       g.fillStyle = e.sign === '男' ? '#2e6fb0' : '#c05a7a';
       roundRect(g, sx - 17, sy - 17, 34, 34, 7); g.fill();
       g.strokeStyle = '#ffffff'; g.lineWidth = 2.4;
@@ -1086,7 +1227,7 @@ function drawEntranceDoors(g) {
       g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(e.sign, sx, sy + 1);
       if (near) {
         g.strokeStyle = 'rgba(255,210,63,.9)'; g.lineWidth = 3;
-        roundRect(g, e.doorX - 24, e.doorY - 5, 48, 48, 7); g.stroke();
+        roundRect(g, e.doorX - 24, e.doorY - 44, 48, 50, 7); g.stroke();
       }
       return;
     }
@@ -1243,10 +1384,6 @@ function drawMinimap() {
   mm.fillStyle = '#4a7c43'; mm.fillRect(0, 0, 132, 180);
   mm.strokeStyle = '#b23a2a'; mm.lineWidth = 5;
   mm.beginPath(); mm.ellipse(M.TRACK.cx * sx, M.TRACK.cy * sy, M.TRACK.rx * sx, M.TRACK.ry * sy, 0, 0, 7); mm.stroke();
-  M.PHONE_WALLS.forEach(w => {
-    const d = Math.hypot(me.x - w.cx, me.y - w.cy);
-    if (d < bestD) { bestD = d; best = '校园电话墙旁'; }
-  });
   M.BUILDINGS.forEach(b => { mm.fillStyle = b.roof || '#c9bfa5'; mm.fillRect(b.x * sx, b.y * sy, Math.max(2, b.w * sx), Math.max(2, b.h * sy)); });
   mm.fillStyle = '#dcdcd8'; // 乒乓球桌
   M.TT_TABLES.forEach(t => mm.fillRect(t.x * sx, t.y * sy, 3, 1.8));
@@ -1263,6 +1400,8 @@ function drawMinimap() {
     mm.stroke(); });
   mm.fillStyle = '#f5a623'; // 电话墙 x2
   M.PHONE_WALLS.forEach(w => mm.fillRect(w.x * sx - 2, w.y * sy - 1.5, 5, 3.5));
+  mm.fillStyle = '#e0342c'; // 高考倒计时牌标记
+  mm.beginPath(); mm.arc(M.GAOKAO_SIGN.cx * sx, M.GAOKAO_SIGN.baseY * sy, 3, 0, 7); mm.fill();
   mm.fillStyle = '#fff'; mm.strokeStyle = '#e8b93c'; mm.lineWidth = 1.6; // 陶行知雕像标记
   mm.beginPath(); mm.arc(M.STATUE.cx * sx, M.STATUE.baseY * sy, 3.2, 0, 7); mm.fill(); mm.stroke();
   mm.fillStyle = '#ffd23f';
@@ -1739,6 +1878,13 @@ function onMsg(m) {
       break; }
     case 'emote_rejected':
       toast(m.reason || '动作太频繁'); break;
+    case 'npc_greet': { // 作者NPC回应（全员同步）+ 打招呼玩家头顶气泡
+      authorNpcReply = { text: m.text, kind: m.kind, at: Date.now() };
+      const o = m.id === me.id ? me : others.get(m.id);
+      if (o) { o.bubble = '你好呀，谢承1！👋'; o.bubbleAt = Date.now(); o.bubbleDur = 3200; }
+      break; }
+    case 'npc_greet_rejected':
+      toast(m.reason || '走近谢承1再打招呼'); break;
     case 'checkin_done':
       myCheckins = new Set(m.checkins || []); me.title = m.title || me.title;
       updateCheckinProgress();
@@ -2456,6 +2602,8 @@ function frame(now) {
     }
     }
     $('btn-note').classList.toggle('hidden', !nearWall());
+    $('btn-greet').classList.toggle('hidden', !nearAuthorNpc());
+    $('btn-gaokao').classList.toggle('hidden', !nearGaokaoSign());
     updateActivityUI(now);
     updateSceneUI(now);
     updateCheckinUI(now);
@@ -2513,8 +2661,12 @@ function frame(now) {
     const sorted = [...outOthers, ...(entered ? [me] : [])]
       .map(p => ({ y: p.y, p })).concat([{ y: M.STATUE.baseY, statue: true }])
       .concat(M.PHONE_WALLS.map(w => ({ y: w.y + w.h, phoneWall: w })))
+      .concat([{ y: M.AUTHOR_NPC.y, authorNpc: true }])
+      .concat([{ y: M.GAOKAO_SIGN.baseY, gaokaoSign: true }])
       .sort((a, b) => a.y - b.y);
     sorted.forEach(it => it.statue ? drawStatue(ctx)
+      : it.gaokaoSign ? drawGaokaoSign(ctx, now)
+      : it.authorNpc ? drawAuthorNpc(ctx, now)
       : it.phoneWall ? drawPhoneWall(ctx, it.phoneWall)
       : drawPlayer(ctx, it.p, it.p === me));
     actBalls.forEach(b => drawBall(ctx, b));
@@ -2562,6 +2714,21 @@ document.querySelectorAll('#emote-bar button').forEach(b => {
     if (!wsOpen) return toast('还没连上服务器，稍等一下');
     send({ type: 'emote', kind: b.dataset.emote });
   };
+});
+$('btn-greet').onclick = () => {
+  if (!wsOpen) return toast('还没连上服务器，稍等一下');
+  send({ type: 'npc_greet' });
+};
+$('btn-gaokao').onclick = () => { // 走近点开倒计时牌大图
+  const info = gaokaoInfo();
+  $('gaokao-days').textContent = info.days;
+  $('gaokao-date').textContent = info.days === 0
+    ? '今天就是高考日，加油！' : info.year + ' 年 6 月 7 日高考';
+  $('gaokao-panel').classList.remove('hidden');
+};
+$('gaokao-close').onclick = () => $('gaokao-panel').classList.add('hidden');
+$('gaokao-panel').addEventListener('click', e => {
+  if (e.target === $('gaokao-panel')) $('gaokao-panel').classList.add('hidden');
 });
 function updateCheckinProgress() {
   const el = $('checkin-progress');
@@ -2769,7 +2936,7 @@ function currentPeriod(min) {
   return { start: cur[0], name: cur[1],
     inClass: /节|早读|晚自习/.test(cur[1]) && !/课间/.test(cur[1]) };
 }
-let curPeriodName = '', bellMuted = localStorage.getItem('campus_bell_muted') === '1';
+let curPeriodName = '', curInClass = null, bellMuted = localStorage.getItem('campus_bell_muted') === '1';
 let audioCtx = null;
 function ensureAudio() { // 首次用户交互后才能出声
   if (!audioCtx) { try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} }
@@ -2777,18 +2944,46 @@ function ensureAudio() { // 首次用户交互后才能出声
 }
 window.addEventListener('pointerdown', ensureAudio);
 window.addEventListener('keydown', ensureAudio);
-function ringBell() {
-  if (bellMuted || !audioCtx) return;
-  const t0 = audioCtx.currentTime;
-  [880, 659.25, 880].forEach((f, i) => { // 叮-咚-叮 合成铃
-    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
-    o.type = 'sine'; o.frequency.value = f;
-    g.gain.setValueAtTime(0, t0 + i * .38);
-    g.gain.linearRampToValueAtTime(.16, t0 + i * .38 + .02);
-    g.gain.exponentialRampToValueAtTime(.0001, t0 + i * .38 + .55);
-    o.connect(g).connect(audioCtx.destination);
-    o.start(t0 + i * .38); o.stop(t0 + i * .38 + .6);
+/* 经典校园电子铃：叮咚-叮咚-叮咚-叮咚（mi-do / re-sol / do-mi / re-do 上下行），
+   基频+泛音合成带余音，旋律后语音播报（上课/下课）。 */
+const BELL_MELODY = [659.25, 523.25, 587.33, 392.00, 523.25, 659.25, 587.33, 523.25];
+const BELL_VOICE = {
+  class: '同学们，上课时间到了，请迅速回到教室准备上课',
+  break: '下课时间到了'
+};
+let bellVoiceTimer = null;
+function speakBell(text) { // 中文女声播报，失败静默
+  try {
+    if (!window.speechSynthesis || bellMuted) return;
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'zh-CN'; u.rate = .92; u.pitch = 1.05; u.volume = 1;
+    const voices = speechSynthesis.getVoices() || [];
+    const zh = voices.filter(v => /^zh/i.test(v.lang || ''));
+    u.voice = zh.find(v => /xiaoxiao|tingting|mei|female|女/i.test(v.name)) || zh[0] || null;
+    speechSynthesis.cancel();
+    speechSynthesis.speak(u);
+  } catch (e) {}
+}
+if (window.speechSynthesis) { try { speechSynthesis.getVoices(); } catch (e) {} }
+function ringBell(kind) { // kind: 'class' 上课 / 'break' 下课 / 空=只响旋律
+  if (bellMuted || !audioCtx) return; // 未交互过 audioCtx 为空，不出声
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  const t0 = audioCtx.currentTime + .05;
+  BELL_MELODY.forEach((f, i) => {
+    const at = t0 + Math.floor(i / 2) * .95 + (i % 2) * .45; // 每组叮咚间隔 .45，组间 .5
+    [[1, .20], [2, .07], [3, .025]].forEach(([mult, vol]) => { // 基频+泛音=电子铃余音
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = 'sine'; o.frequency.value = f * mult;
+      g.gain.setValueAtTime(0, at);
+      g.gain.linearRampToValueAtTime(vol, at + .015);
+      g.gain.exponentialRampToValueAtTime(.0001, at + 1.1);
+      o.connect(g).connect(audioCtx.destination);
+      o.start(at); o.stop(at + 1.15);
+    });
   });
+  clearTimeout(bellVoiceTimer);
+  if (BELL_VOICE[kind]) // 旋律约 3.8 秒，响完再播报
+    bellVoiceTimer = setTimeout(() => speakBell(BELL_VOICE[kind]), 3900);
 }
 function updateBellBtn() { $('btn-bell').textContent = bellMuted ? '🔕' : '🔔'; }
 $('btn-bell').onclick = () => {
@@ -2796,7 +2991,8 @@ $('btn-bell').onclick = () => {
   localStorage.setItem('campus_bell_muted', bellMuted ? '1' : '0');
   updateBellBtn();
   toast(bellMuted ? '铃声已静音' : '铃声已开启');
-  if (!bellMuted) { ensureAudio(); ringBell(); }
+  if (bellMuted) { clearTimeout(bellVoiceTimer); try { speechSynthesis.cancel(); } catch (e) {} }
+  else { ensureAudio(); ringBell('class'); } // 开启时试听上课铃
 };
 updateBellBtn();
 let lastScheduleUiAt = 0;
@@ -2809,10 +3005,11 @@ function updateScheduleUI(now) {
   const mm = String(Math.floor(min % 60)).padStart(2, '0');
   $('schedule').textContent = '🔔 ' + hh + ':' + mm + ' · ' + p.name;
   if (curPeriodName && p.name !== curPeriodName && entered) {
-    ringBell();
+    // 进课堂=上课铃+播报，离课堂=下课铃+播报，其余时段只响旋律
+    ringBell(p.inClass && !curInClass ? 'class' : (!p.inClass && curInClass ? 'break' : null));
     toast('🔔 ' + p.name + '时间到');
   }
-  curPeriodName = p.name;
+  curPeriodName = p.name; curInClass = p.inClass;
   window.__inClass = p.inClass;
 }
 
@@ -2886,6 +3083,12 @@ function photoLocation() {
     const d = Math.hypot(me.x - (b.x + b.w / 2), me.y - (b.y + b.h / 2));
     if (d < bestD) { bestD = d; best = b.label + '旁'; }
   });
+  M.PHONE_WALLS.forEach(w => {
+    const d = Math.hypot(me.x - w.cx, me.y - w.cy);
+    if (d < bestD) { bestD = d; best = '校园电话墙旁'; }
+  });
+  { const d = Math.hypot(me.x - M.GAOKAO_SIGN.cx, me.y - M.GAOKAO_SIGN.baseY);
+    if (d < bestD) { bestD = d; best = '高考倒计时牌旁'; } }
   return best;
 }
 $('btn-photo').onclick = () => {

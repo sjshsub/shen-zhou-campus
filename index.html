@@ -59,6 +59,8 @@
   <button id="btn-phone" type="button" class="hidden">☎️ 打电话</button>
   <button id="btn-graffiti" type="button" class="hidden">✏️ 涂鸦墙</button>
   <button id="btn-note" type="button" class="hidden">留言</button>
+  <button id="btn-greet" type="button" class="hidden">⭐ 和谢承1打招呼</button>
+  <button id="btn-gaokao" type="button" class="hidden">🎓 高考倒计时</button>
   <button id="btn-activity" type="button" class="hidden">打乒乓球</button>
   <button id="btn-activity-leave" type="button" class="hidden">退出活动</button>
   <button id="btn-bb-pass" type="button" class="hidden">传球</button>
@@ -181,6 +183,21 @@
   </div>
 </div>
 
+<div id="gaokao-panel" class="hidden">
+  <div class="gaokao-card">
+    <button id="gaokao-close" type="button">×</button>
+    <div class="gaokao-disc-white"><div class="gaokao-logo">长</div>
+      <div class="gaokao-school">深州长江中学</div>
+      <div class="gaokao-en">SHENZHOU CHANGJIANG MIDDLE SCHOOL</div></div>
+    <div class="gaokao-disc-gray">
+      <div class="gaokao-title">距离高考还有</div>
+      <div class="gaokao-led"><span id="gaokao-days">--</span><span class="gaokao-unit">天</span></div>
+      <div class="gaokao-sub" id="gaokao-date"></div>
+      <div class="gaokao-cheer">高考必胜 💪</div>
+    </div>
+    <div class="gaokao-base">崇德笃学&nbsp;&nbsp;追求卓越</div>
+  </div>
+</div>
 <div id="wall-panel" class="hidden">
   <div class="wall-card">
     <div class="wall-head"><span id="wall-title">大门留言墙</span>

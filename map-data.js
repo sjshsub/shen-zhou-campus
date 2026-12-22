@@ -20,6 +20,15 @@
   WALL.cx = px(920); WALL.cy = px(2832);
   WALL.x = WALL.cx - WALL.w / 2; WALL.y = WALL.cy - WALL.h / 2;
 
+  // 作者 NPC「谢承1」：大门内、留言墙东北侧迎客（不挡出生点/中轴大道），
+  // 欢迎气泡按时间确定性轮播（所有人看到同一句），打招呼由服务端广播回应
+  var AUTHOR_NPC = { name:'谢承1', x:px(1032), y:px(2785), radius:175,
+    lines:['欢迎来到深州长江中学！👋','我是谢承1，这个校园的作者 ⭐',
+           '抖音 Xcheng1312，关注一下呗','去留言墙留个言吧，就在旁边',
+           '教学楼、食堂、宿舍都能进去逛逛','操场能打球，电话墙能打电话哦'],
+    replies:['你好呀！欢迎回学校 🏫','嘿嘿，被你发现啦 ⭐','玩得开心！记得去留言墙打卡',
+             '抖音 Xcheng1312 等你哦','有啥想加的，去留言墙告诉我','长江中学，崇德笃学！'] };
+
   // 建筑：cx,cy 为放大前设计中心，w,h 为原占地；变换后得到实际 x,y,w,h
   function building(o) {
     var w = Math.round(o.w * BUILD_SCALE), h = Math.round(o.h * BUILD_SCALE);
@@ -41,10 +50,10 @@
     // 南区西北：食堂（红顶）+ 超市
     building({ id:'canteen', label:'食堂', cx:415, cy:1560, w:470, h:400, floors:2, roof:'#c0452f', facade:'#f7e8d4' }),
     building({ id:'market', label:'超市', cx:845, cy:1354, w:290, h:132, floors:1, roof:'#1f8a80', facade:'#f3e6cf' }),
-    // 双道栅栏封闭带东段里的厕所（卫星图红顶小楼）：长楼宿舍楼南边、超市北边，
-    // 贴北道栅栏内侧 (实际 x900-1280, y1568-1672)，男女入口朝北开在
-    // 北道栅栏与长楼之间的走廊一侧；门位避开长楼教学楼/宿舍楼门 (x736/1314)
-    building({ id:'wc-mid', label:'厕所', cx:752, cy:1117, w:352, h:96, floors:1, roof:'#b84a38', facade:'#eef0ea' }),
+    // 栅栏带外的厕所（卫星图红顶小楼，用户要求把栏杆往里推、厕所放出来）：
+    // 长楼宿舍楼南边、北道栅栏北边 (实际 x900-1280, y1553-1644)，
+    // 男女入口朝南开在厕所与北道栅栏之间的走廊一侧；门位避开长楼门 (x736/1314)
+    building({ id:'wc-mid', label:'厕所', cx:752, cy:1107, w:352, h:84, floors:1, roof:'#b84a38', facade:'#eef0ea' }),
     // 食堂南边：洗澡间·水房（卫星图：食堂与西南教学楼之间，西邻厕所）
     building({ id:'bathhouse', label:'洗澡间·水房', cx:415, cy:1955, w:430, h:125, floors:1, roof:'#3d8fa8', facade:'#eef4f2' }),
     // 西墙长条厕所
@@ -76,6 +85,13 @@
   // 陶行知雕像：超市东南草坪，cx 为中心，baseY 为基座底边；基座占地即碰撞（大小不变）
   var STATUE = { cx: px(950), baseY: px(1706), w: 104, h: 44 };
   STATUE.x = STATUE.cx - STATUE.w / 2; STATUE.y = STATUE.baseY - STATUE.h;
+
+  // 高考倒计时牌：长楼教学楼南边、食堂东边草坪（用户站位约 x1100,y2100，
+  // 超市南边空地，不挡路）；红色圆盘雕塑造型，cx 中心、baseY 底座底边，
+  // 底座占地即碰撞；radius 内可点开看大图（前端按真实日期算到下一次高考）
+  var GAOKAO_SIGN = { cx: 1100, baseY: 2180, w: 176, h: 38, radius: 210 };
+  GAOKAO_SIGN.x = GAOKAO_SIGN.cx - GAOKAO_SIGN.w / 2;
+  GAOKAO_SIGN.y = GAOKAO_SIGN.baseY - GAOKAO_SIGN.h;
 
   // 操场椭圆：中心按 SCALE 拉开，半径放大 1.25 倍（跑道更宽敞）
   var TRACK = { cx: px(1020), cy: px(540), rx: 1000, ry: 413 };
@@ -147,13 +163,13 @@
   }
 
   /* 铁栅栏（用户附图纠正：没有开口，黑线怎么画就怎么做）：
-     两道平行的东西向栅栏形成一个长条封闭带——北道在连通长楼南侧空地
-     (y=1557，长楼南缘1511以南、门前留39px走廊)，南道在超市北侧
-     (y=1847，超市北缘1892以北、留38px通道)，两道间距290（用户要求空地大些，
-     长楼南缘到超市北缘总共381，再宽就会堵门），
+     两道平行的东西向栅栏形成一个长条封闭带。用户反馈栏杆带太宽、厕所被
+     圈在里面，要求把栏杆往里推、厕所放出来：北道南推到厕所南边
+     (y=1696，厕所南缘1644以南、门前留45px走廊，厕所位于栅栏带外面)，
+     南道北移到超市北侧 (y=1886，超市北缘1892以北)，两道间距收窄为190，
      两道东端在中轴大道西缘 (x=1481) 连起来封口，西端都接到西墙。
      南北通行绕东边中轴大道走。 */
-  var FENCE = { x1: 70, x2: px(1100) - 114, yNorth: 1557, ySouth: 1847, segments: [] };
+  var FENCE = { x1: 70, x2: px(1100) - 114, yNorth: 1696, ySouth: 1886, segments: [] };
   FENCE.segments.push(
     { x: FENCE.x1, y: FENCE.yNorth - 7, w: FENCE.x2 - FENCE.x1, h: 14 }, // 北道
     { x: FENCE.x1, y: FENCE.ySouth - 7, w: FENCE.x2 - FENCE.x1, h: 14 }, // 南道
@@ -204,7 +220,9 @@
   ].concat(TT_TABLES.map(function (t) { return { x:t.x, y:t.y, w:t.w, h:t.h }; }))
    .concat(GREENBELT.segments)
    .concat(FENCE.segments)
-   .concat(PHONE_WALLS.map(function (w) { return { x:w.x, y:w.y, w:w.w, h:w.h }; }));
+   .concat(PHONE_WALLS.map(function (w) { return { x:w.x, y:w.y, w:w.w, h:w.h }; }))
+   .concat([{ x:AUTHOR_NPC.x - 15, y:AUTHOR_NPC.y - 12, w:30, h:24 }]) // 作者NPC小碰撞
+   .concat([{ x:GAOKAO_SIGN.x, y:GAOKAO_SIGN.y, w:GAOKAO_SIGN.w, h:GAOKAO_SIGN.h }]); // 高考倒计时牌底座
 
   function colliders() {
     return BUILDINGS.map(function (b) { return { x:b.x, y:b.y, w:b.w, h:b.h }; })
@@ -419,12 +437,12 @@
       return;
     }
     if (b.id === 'wc-mid') {
-      // 栅栏带内厕所：男女入口朝北（北立面西段男厕、东段女厕），
-      // 玩家站在北道栅栏与长楼之间走廊里进门，场景互不相通
+      // 栅栏带外厕所：男女入口朝南（南立面西段男厕、东段女厕），
+      // 玩家站在厕所与北道栅栏之间走廊里进门，场景互不相通
       ENTRANCES.push({ id:b.id + '-male', building:b.id, label:'男厕所', type:'toilet-m',
-        doorX: Math.round(b.x + b.w * 0.27), doorY: b.y, side:'north', sign:'男' });
+        doorX: Math.round(b.x + b.w * 0.27), doorY: b.y + b.h, side:'south', sign:'男' });
       ENTRANCES.push({ id:b.id + '-female', building:b.id, label:'女厕所', type:'toilet-f',
-        doorX: Math.round(b.x + b.w * 0.73), doorY: b.y, side:'north', sign:'女' });
+        doorX: Math.round(b.x + b.w * 0.73), doorY: b.y + b.h, side:'south', sign:'女' });
       return;
     }
     if (b.id.indexOf('wc-') === 0) {
@@ -477,9 +495,9 @@
     return null;
   }
 
-  return { SCALE:SCALE, WORLD:WORLD, SPAWN:SPAWN, WALL:WALL, BUILDINGS:BUILDINGS,
+  return { SCALE:SCALE, WORLD:WORLD, SPAWN:SPAWN, WALL:WALL, AUTHOR_NPC:AUTHOR_NPC, BUILDINGS:BUILDINGS,
            CHECKINS:CHECKINS, checkinById:checkinById,
-           STATUE:STATUE, TRACK:TRACK, COURTS:COURTS, TT_TABLES:TT_TABLES,
+           STATUE:STATUE, GAOKAO_SIGN:GAOKAO_SIGN, TRACK:TRACK, COURTS:COURTS, TT_TABLES:TT_TABLES,
            GREENBELT:GREENBELT, FENCE:FENCE, PHONE_WALLS:PHONE_WALLS,
            phoneWallById:phoneWallById, phoneById:phoneById, nearPhoneWall:nearPhoneWall, BASKETBALL:BASKETBALL, BADMINTON:BADMINTON,
            ZONES:ZONES, zoneById:zoneById, nearZone:nearZone, zoneSpot:zoneSpot,

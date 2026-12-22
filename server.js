@@ -542,7 +542,7 @@ wss.on('connection', ws => {
         x: M.SPAWN.x + (Math.random() * 60 - 30), y: M.SPAWN.y,
         dir: 'up', moving: false, activity: null,
         scene: 'outdoor', pose: null, seat: null, returnX: 0, returnY: 0,
-        lastPosAt: Date.now(), lastChatAt: 0, lastNoteAt: 0, lastReplyAt: 0, lastLikeAt: 0, lastEmoteAt: 0, lastPmAt: 0, lastDormTalkAt: 0, dormTalkIdx: 0, lastDeleteAt: 0, lastAdminAt: 0, phone: null, lastGraffitiAt: 0 };
+        lastPosAt: Date.now(), lastChatAt: 0, lastNoteAt: 0, lastReplyAt: 0, lastLikeAt: 0, lastEmoteAt: 0, lastPmAt: 0, lastDormTalkAt: 0, dormTalkIdx: 0, lastDeleteAt: 0, lastAdminAt: 0, phone: null, lastGraffitiAt: 0, lastGreetAt: 0 };
       players.set(id, me); bySecret.set(secret, id);
       send({ type: 'welcome', id, secret, online: players.size, serverNow: Date.now(),
         players: [...players.values()].map(pub), notes: notesCache, chat: chatHistory,
@@ -940,6 +940,18 @@ wss.on('connection', ws => {
       const s2 = JSON.stringify({ type: 'emote', id: me.id, kind: m.kind,
         scene: me.scene, at: Date.now() });
       players.forEach(o => { if (o.scene === me.scene && o.ws.readyState === 1) o.ws.send(s2); });
+    } else if (m.type === 'npc_greet') {
+      // 和作者NPC打招呼：须站在大门口NPC旁，回应随机一句全员广播，冷却防刷
+      if (me.scene !== 'outdoor' ||
+          Math.hypot(me.x - M.AUTHOR_NPC.x, me.y - M.AUTHOR_NPC.y) > M.AUTHOR_NPC.radius + 40)
+        return send({ type: 'npc_greet_rejected', reason: '走近大门口的谢承1再打招呼' });
+      if (Date.now() - me.lastGreetAt < 2500)
+        return send({ type: 'npc_greet_rejected', reason: '刚打过招呼啦，稍等一下' });
+      me.lastGreetAt = Date.now();
+      const replies = M.AUTHOR_NPC.replies;
+      broadcast({ type: 'npc_greet', id: me.id,
+        text: replies[Math.floor(Math.random() * replies.length)],
+        kind: Math.random() < .5 ? 'wave' : 'heart', at: Date.now() });
     } else if (m.type === 'checkin') {
       const reject = reason => send({ type: 'checkin_rejected', reason });
       const spot = M.checkinById(String(m.spot || ''));
