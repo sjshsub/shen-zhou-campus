@@ -1,0 +1,1 @@
+{"dependencies":{"@libsql/client":"^0.14.0","ws":"^8.18.0"},"description":"深州长江中学像素校园 - 多人在线小游戏（免费部署版）","engines":{"node":">=18"},"main":"server.js","name":"shen-zhou-campus","private":true,"scripts":{"start":"node server.js","test":"node tests/smoke.mjs"},"version":"1.0.0"}

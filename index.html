@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>深州长江中学像素校园</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hud" class="hidden">
+  <div id="info">
+    <div class="school">深州长江中学</div>
+    <div class="motto">崇德笃学，追求卓越</div>
+    <div id="online">● 连接中…</div>
+  </div>
+  <canvas id="minimap" width="132" height="180"></canvas>
+  <div id="topbtns">
+    <button id="btn-wall" type="button">留言墙</button>
+    <button id="btn-look" type="button">改形象</button>
+  </div>
+  <button id="btn-note" type="button" class="hidden">留言</button>
+  <div id="joystick"><div id="stick"></div></div>
+  <button id="btn-chat" type="button">💬 聊天</button>
+  <div id="chat" class="hidden">
+    <div id="chat-head">全校聊天 <button id="chat-close" type="button">×</button></div>
+    <div id="chat-list"></div>
+    <div id="chat-bar">
+      <input id="chat-input" maxlength="120" placeholder="说点什么…" autocomplete="off">
+      <button id="chat-send" type="button">发送</button>
+    </div>
+  </div>
+  <div id="toast" class="hidden"></div>
+  <div id="wake" class="hidden">
+    <div class="wake-card">
+      <div class="wake-title">正在连接校园服务器…</div>
+      <div class="wake-text" id="wake-text">免费服务器休眠后唤醒约需 1 分钟，请稍等。你可以先在校园里逛逛，连上后会自动同步。</div>
+      <button id="wake-retry" type="button">立即重试</button>
+    </div>
+  </div>
+</div>
+
+<div id="entry">
+  <div class="entry-card">
+    <h1>深州长江中学</h1>
+    <p class="sub">像素校园 · 崇德笃学，追求卓越</p>
+    <label>姓名<input id="f-name" maxlength="12" placeholder="你的名字" autocomplete="off"></label>
+    <label>哪一届<input id="f-cohort" maxlength="6" inputmode="numeric" placeholder="如 2023" autocomplete="off"></label>
+    <div class="gender-row">
+      <button type="button" id="g-male" class="gender on">男生</button>
+      <button type="button" id="g-female" class="gender">女生</button>
+    </div>
+    <div class="hair-title">选发型</div>
+    <div id="hairs"></div>
+    <button id="btn-enter" type="button">进入校园</button>
+    <p class="tip">摇杆或 WASD / 方向键移动 · 出生在大门</p>
+  </div>
+</div>
+
+<div id="wall-panel" class="hidden">
+  <div class="wall-card">
+    <div class="wall-head">大门留言墙 <button id="wall-close" type="button">×</button></div>
+    <div id="wall-list"></div>
+    <div id="wall-form">
+      <input id="wall-input" maxlength="80" placeholder="写下你的留言（80字内）" autocomplete="off">
+      <button id="wall-send" type="button">贴上墙</button>
+    </div>
+    <p id="wall-hint"></p>
+  </div>
+</div>
+
+<script src="config.js"></script>
+<script src="map-data.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

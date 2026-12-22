@@ -1,0 +1,10 @@
+# Netlify 免费静态托管：只发布 public/ 前端
+# 部署前记得把 public/config.js 里的 wsUrl 改成 Render 后端地址
+[build]
+  publish = "."
+  command = "echo 'static site, no build'"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Cache-Control = "no-cache"

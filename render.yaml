@@ -1,0 +1,17 @@
+# Render Blueprint：免费 Web Service（WebSocket 后端 + 同源托管前端）
+# 在 Render 控制台 New > Blueprint 连接 GitHub 仓库后自动读取本文件；
+# 也可以手动 New > Web Service 按 README 填，效果一样。
+services:
+  - type: web
+    name: shen-zhou-campus
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      # Turso 留言数据库（在 Render 控制台 Environment 里填真实值，不要写进代码）
+      - key: TURSO_DATABASE_URL
+        sync: false
+      - key: TURSO_AUTH_TOKEN
+        sync: false
