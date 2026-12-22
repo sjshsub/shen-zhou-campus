@@ -132,8 +132,7 @@ const trees = [];
     const onRoad = Math.abs(x - 1100 * M.SCALE) < 160 || Math.abs(y - 1115 * M.SCALE) < 80;
     const st = M.STATUE;
     const nearStatue = Math.abs(x - st.cx) < 120 && y > st.baseY - 210 && y < st.baseY + 50;
-    const inSports = (x > 1440 * M.SCALE && x < M.WORLD.w - 40 && y > 280 * M.SCALE && y < 930 * M.SCALE) || // 篮球场+乒乓球桌区+绿化带
-                     (Math.abs(x - M.BADMINTON.cx) < 340 && Math.abs(y - M.BADMINTON.cy) < 210);
+    const inSports = (x > 1440 * M.SCALE && x < M.WORLD.w - 40 && y > 280 * M.SCALE && y < 930 * M.SCALE); // 羽毛球场+篮球场+乒乓球桌区+绿化带
     if (inTrack || onRoad || nearStatue || inSports || M.hits(x, y, 26)) continue;
     trees.push({ x, y, s: .8 + rnd() * .7 });
   }
@@ -369,19 +368,28 @@ function drawGround(g, cam) {
   }
   label(g, '操场', tr.cx, tr.cy - tr.ry + 40);
   label(g, '篮球场', ct.x + ct.w / 2, ct.y - 26);
-  // 羽毛球：草坪中央临时球网（南北向）+ 场地线
-  const bd = M.BADMINTON;
-  g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = 3;
-  g.strokeRect(bd.cx - 190, bd.cy - 110, 380, 220);
-  g.beginPath(); g.moveTo(bd.cx - 190, bd.cy); g.lineTo(bd.cx + 190, bd.cy); g.stroke();
-  g.strokeStyle = 'rgba(240,248,255,.85)'; g.lineWidth = 2;
-  for (let ny = bd.cy - 110; ny <= bd.cy + 110; ny += 11) {
-    g.beginPath(); g.moveTo(bd.cx - 3, ny); g.lineTo(bd.cx + 3, ny); g.stroke();
-  }
-  g.fillStyle = '#f4f8ff'; g.fillRect(bd.cx - 4, bd.cy - 114, 8, 228); // 网上沿白带
-  g.fillStyle = '#5a4632';
-  g.fillRect(bd.cx - 5, bd.cy - 122, 10, 16); g.fillRect(bd.cx - 5, bd.cy + 106, 10, 16); // 网柱
-  label(g, '羽毛球', bd.cx, bd.cy - 142);
+  // 羽毛球场 x2：东弯道内侧红区，绿色场地+白线+球网（草坪已恢复纯足球场）
+  M.BADMINTON.forEach(bd => {
+    g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(bd.x + 5, bd.y + 7, bd.w, bd.h);
+    g.fillStyle = '#3f9e63'; g.fillRect(bd.x, bd.y, bd.w, bd.h);
+    g.fillStyle = '#37925a'; g.fillRect(bd.x, bd.cy, bd.w, bd.h / 2);
+    g.strokeStyle = 'rgba(255,255,255,.92)'; g.lineWidth = 3;
+    g.strokeRect(bd.x + 8, bd.y + 8, bd.w - 16, bd.h - 16);          // 边线
+    g.strokeRect(bd.x + 34, bd.y + 8, bd.w - 68, bd.h - 16);         // 单打边线
+    g.beginPath(); // 发球线（网两侧）+ 中线
+    g.moveTo(bd.cx - 58, bd.y + 8); g.lineTo(bd.cx - 58, bd.y + bd.h - 8);
+    g.moveTo(bd.cx + 58, bd.y + 8); g.lineTo(bd.cx + 58, bd.y + bd.h - 8);
+    g.moveTo(bd.x + 8, bd.cy); g.lineTo(bd.cx - 58, bd.cy);
+    g.moveTo(bd.cx + 58, bd.cy); g.lineTo(bd.x + bd.w - 8, bd.cy); g.stroke();
+    g.strokeStyle = 'rgba(240,248,255,.85)'; g.lineWidth = 2;        // 球网网眼
+    for (let ny = bd.y + 6; ny <= bd.y + bd.h - 6; ny += 11) {
+      g.beginPath(); g.moveTo(bd.cx - 3, ny); g.lineTo(bd.cx + 3, ny); g.stroke();
+    }
+    g.fillStyle = '#f4f8ff'; g.fillRect(bd.cx - 4, bd.y + 2, 8, bd.h - 4); // 网上沿白带
+    g.fillStyle = '#5a4632';                                          // 网柱
+    g.fillRect(bd.cx - 5, bd.y - 8, 10, 16); g.fillRect(bd.cx - 5, bd.y + bd.h - 8, 10, 16);
+    label(g, '羽毛球', bd.cx, bd.y - 26);
+  });
   // 乒乓球桌区：浅色硬化地面 + 12 张浅灰石质球台
   const ttX0 = Math.min(...M.TT_TABLES.map(t => t.cx)) - 96, ttX1 = Math.max(...M.TT_TABLES.map(t => t.cx)) + 96;
   const ttY0 = Math.min(...M.TT_TABLES.map(t => t.cy)) - 32, ttY1 = Math.max(...M.TT_TABLES.map(t => t.cy)) + 32;
@@ -872,6 +880,8 @@ function drawMinimap() {
   M.BUILDINGS.forEach(b => { mm.fillStyle = b.roof || '#c9bfa5'; mm.fillRect(b.x * sx, b.y * sy, Math.max(2, b.w * sx), Math.max(2, b.h * sy)); });
   mm.fillStyle = '#dcdcd8'; // 乒乓球桌
   M.TT_TABLES.forEach(t => mm.fillRect(t.x * sx, t.y * sy, 3, 1.8));
+  mm.fillStyle = '#7fd8a4'; // 羽毛球场 x2（东弯道）
+  M.BADMINTON.forEach(bd => mm.fillRect(bd.x * sx, bd.y * sy, Math.max(3, bd.w * sx), Math.max(2, bd.h * sy)));
   mm.fillStyle = '#fff'; mm.strokeStyle = '#e8b93c'; mm.lineWidth = 1.6; // 陶行知雕像标记
   mm.beginPath(); mm.arc(M.STATUE.cx * sx, M.STATUE.baseY * sy, 3.2, 0, 7); mm.fill(); mm.stroke();
   mm.fillStyle = '#ffd23f';
@@ -907,7 +917,7 @@ const lerp = (a, b, f) => a + (b - a) * f;
    丢球后有人走过去捡球再回来继续。返回 {players:{slot:姿态}, ball} */
 function rallyAnim(a, z, t) {
   const tt = a.kind === 'tt';
-  const half = tt ? 54 : 150, hitDur = tt ? .58 : .95;
+  const half = tt ? 54 : 115, hitDur = tt ? .58 : .95;
   const baseY = z.cy + (tt ? 8 : 0);
   // 逐回合推进到当前时间（回合时长由 seed 决定，确定性）
   let cycle = 0, guard = 0;
@@ -916,7 +926,7 @@ function rallyAnim(a, z, t) {
     const hits = 4 + Math.floor(r() * 6);              // 4-9 板
     const miss = r() < .45;
     const missFly = r() < .6;                          // 飞出界 / 下网
-    const yOff = []; for (let i = 0; i < hits; i++) yOff.push((r() - .5) * (tt ? 22 : 130));
+    const yOff = []; for (let i = 0; i < hits; i++) yOff.push((r() - .5) * (tt ? 22 : 100));
     const rallyDur = hits * hitDur;
     const cycleDur = rallyDur + (miss ? 2.4 : .7);
     if (t < cycleDur) {
@@ -934,7 +944,7 @@ function rallyAnim(a, z, t) {
         P[to].y = baseY + (i + 1 < hits ? yOff[i + 1] : yOff[i]) * .55;
         const x0 = z.cx + (from === 0 ? -half + 8 : half - 8);
         let x1 = z.cx + (to === 0 ? -half + 8 : half - 8);
-        if (lastMiss && missFly) x1 = z.cx + (to === 0 ? -half - (tt ? 62 : 84) : half + (tt ? 62 : 84)); // 打飞
+        if (lastMiss && missFly) x1 = z.cx + (to === 0 ? -half - (tt ? 62 : 70) : half + (tt ? 62 : 70)); // 打飞
         if (lastMiss && !missFly) x1 = z.cx + (from === 0 ? -14 : 14);            // 下网
         const bx = lerp(x0, x1, f), by = lerp(z.cy + (i ? yOff[i - 1] : 0), z.cy + yOff[i], f);
         let bz;
@@ -956,7 +966,7 @@ function rallyAnim(a, z, t) {
         const ft = t - rallyDur;
         const from = (startSide + hits - 1) % 2, to = 1 - from;
         const fetcher = missFly ? to : from;
-        const restX = missFly ? z.cx + (to === 0 ? -half - (tt ? 62 : 84) : half + (tt ? 62 : 84))
+        const restX = missFly ? z.cx + (to === 0 ? -half - (tt ? 62 : 70) : half + (tt ? 62 : 70))
                               : z.cx + (from === 0 ? -16 : 16);
         const restY = z.cy + yOff[hits - 1] + (tt ? 14 : 26);
         const home = { x: z.cx + (fetcher === 0 ? -half : half), y: baseY };
@@ -1073,7 +1083,7 @@ function drawBall(g, b) {
 let currentZone = null, lastActUiAt = 0;
 function zoneNearMe() {
   for (const z of M.BASKETBALL) if (M.nearZone(z, me.x, me.y)) return z;
-  if (M.nearZone(M.BADMINTON, me.x, me.y)) return M.BADMINTON;
+  for (const z of M.BADMINTON) if (M.nearZone(z, me.x, me.y)) return z;
   let best = null, bd = 1e9;
   for (const t of M.TT_TABLES) {
     const d = Math.hypot(me.x - t.cx, me.y - t.cy);

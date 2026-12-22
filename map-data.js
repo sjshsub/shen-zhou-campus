@@ -82,7 +82,8 @@
      乒乓球桌：中部老师宿舍（teacher-mid）北侧空地，12 张浅灰石质球台两排，
      桌心按 SCALE 拉开（桌体大小不变，桌间距变大）；
      桌区与宿舍之间有一条与宿舍等长的绿化带，留两条小路缺口，
-     东西两侧也可进出。篮球场按绘制的 3 块划分；羽毛球在操场草坪中央。 */
+     东西两侧也可进出。篮球场按绘制的 3 块划分；羽毛球两块在操场东侧弯道内侧红区
+     （足球场东端、篮球场西边、乒乓球台区北边）上下排布，每场独立。 */
   var TT_TABLES = [];
   (function () {
     var cols = [1528, 1634, 1740, 1846, 1952, 2058].map(px),
@@ -115,9 +116,12 @@
       hoops: [ { x: COURTS.x + 52, y: by + COURTS.h / 6 - 4 },
                { x: COURTS.x + COURTS.w - 52, y: by + COURTS.h / 6 - 4 } ] });
   }
-  var BADMINTON = { id: 'bd-1', kind: 'bd', cx: TRACK.cx, cy: TRACK.cy,
-    x: TRACK.cx - 300, y: TRACK.cy - 170, w: 600, h: 340 };
-  var ZONES = TT_TABLES.concat(BASKETBALL, [BADMINTON]);
+  // 羽毛球场 x2：东弯道内侧红区及相邻空地（不压篮球场/乒乓球台，东距篮球场77px）
+  var BADMINTON = [610, 880].map(function (cy, i) {
+    return { id: 'bd-' + (i + 1), kind: 'bd', cx: 2310, cy: cy,
+             x: 2310 - 160, y: cy - 95, w: 320, h: 190 };
+  });
+  var ZONES = TT_TABLES.concat(BASKETBALL, BADMINTON);
   function zoneById(id) {
     for (var i = 0; i < ZONES.length; i++) if (ZONES[i].id === id) return ZONES[i];
     return null;
@@ -128,12 +132,13 @@
     if (z.kind === 'tt') return Math.hypot(x - z.cx, y - z.cy) <= 135;
     if (z.kind === 'bb') return x >= z.x - 6 && x <= z.x + z.w + 6 &&
                                 y >= z.y - 6 && y <= z.y + z.h + 6;
-    return x >= z.x && x <= z.x + z.w && y >= z.y && y <= z.y + z.h; // bd 草坪区
+    return x >= z.x - 36 && x <= z.x + z.w + 36 &&
+           y >= z.y - 36 && y <= z.y + z.h + 36; // bd 羽毛球场（含场边）
   }
   // 活动站位（加入时服务端落点 / 等待站位）：slot 0 左端、1 右端
   function zoneSpot(z, slot) {
     if (z.kind === 'tt') return { x: z.cx + (slot === 0 ? -54 : 54), y: z.cy + 8 };
-    if (z.kind === 'bd') return { x: z.cx + (slot === 0 ? -150 : 150), y: z.cy };
+    if (z.kind === 'bd') return { x: z.cx + (slot === 0 ? -115 : 115), y: z.cy };
     return { x: z.cx + ((slot % 5) - 2) * 56, y: z.cy + (slot < 5 ? -34 : 40) };
   }
 
