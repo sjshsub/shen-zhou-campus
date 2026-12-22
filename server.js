@@ -114,7 +114,7 @@ function broadcastScene(p) {
     x: Math.round(p.x), y: Math.round(p.y), dir: p.dir, moving: false,
     pose: p.pose || null, seat: p.seat || null });
 }
-/* 躺床和舍友说话：台词服务端轮换，只广播给同宿舍（同 scene）的人 */
+/* 躺床和舍友说话：预设台词服务端轮换，或自定义文本（≤30字）；只广播给同宿舍（同 scene）的人 */
 const DORM_TALK_LINES = ['今天作业写完了吗？','明天几点起床？','食堂的饭好吃吗？','你睡了吗？',
   '周末回家吗？','借我一下充电器呗','明天跑操别迟到','这周谁值日来着？','熄灯了小点声','我有点想家了',
   '明天早饭吃啥？','晚安，明天见'];
@@ -359,9 +359,17 @@ wss.on('connection', ws => {
       if (!ent || (ent.type !== 'dorm' && ent.type !== 'dorm8'))
         return reject('回宿舍躺下再和舍友说话吧');
       if (me.pose !== 'lie' || !me.seat) return reject('先躺到床上再和舍友说话');
+      let custom = null; // 带 text = 自己想说的话；不带 = 预设台词轮换
+      if (m.text != null) {
+        if (typeof m.text !== 'string') return reject('先写点想说的话吧');
+        custom = clean(m.text, 200);
+        if (!custom) return reject('先写点想说的话吧');
+        if ([...custom].length > 30) return reject('太长啦，30字以内慢慢说');
+      }
       const now = Date.now();
       if (now - (me.lastDormTalkAt || 0) < 1000) return reject('说慢一点，舍友还没听清');
       me.lastDormTalkAt = now;
+      if (custom) { broadcastDormTalk(me, -1, custom); return; }
       const line = (me.dormTalkIdx || 0) % DORM_TALK_LINES.length;
       me.dormTalkIdx = line + 1;
       broadcastDormTalk(me, line, DORM_TALK_LINES[line]);

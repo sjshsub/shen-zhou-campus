@@ -223,6 +223,15 @@ input{font-family:inherit}
   background:#7a4a9e;color:#fff;font-size:17px;font-weight:700;padding:12px 30px;
   border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.4);white-space:nowrap}
 #btn-dorm-talk:active{transform:translateX(-50%) scale(.95)}
+#dorm-talk-bar{position:fixed;left:50%;bottom:246px;transform:translateX(-50%);z-index:7;
+  display:flex;gap:8px;width:min(340px,92vw);background:rgba(20,14,34,.92);
+  padding:8px;border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.45)}
+#dorm-talk-bar.hidden{display:none}
+#dorm-talk-input{flex:1;min-width:0;border:none;border-radius:999px;padding:10px 14px;
+  font-size:16px;background:#fff;color:#26303a;outline:none}
+#dorm-talk-send{background:#7a4a9e;color:#fff;font-size:15px;font-weight:700;
+  padding:0 18px;border-radius:999px;white-space:nowrap}
+#dorm-talk-send:active{transform:scale(.95)}
 #scene-label{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:5;
   background:rgba(10,25,45,.85);color:#fff;font-size:16px;font-weight:700;
   padding:9px 22px;border-radius:999px;pointer-events:none;white-space:nowrap}

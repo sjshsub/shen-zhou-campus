@@ -571,16 +571,26 @@ function drawPlayer(g, p, isMe) {
   g.fillText(tag, tagX, tagY + 16);
   if (p.bubble && Date.now() - p.bubbleAt < (p.bubbleDur || 4200)) {
     g.font = '17px "PingFang SC","Microsoft YaHei",sans-serif';
-    const bw = Math.min(300, g.measureText(p.bubble).width + 22);
+    // 长句自动换行（自定义夜聊最多30字），最多3行，气泡底边/尾巴位置不变、向上长高
+    const lines = []; let cur = '';
+    for (const ch of p.bubble) {
+      if (cur && g.measureText(cur + ch).width > 252) { lines.push(cur); cur = ch; }
+      else cur += ch;
+    }
+    if (cur) lines.push(cur);
+    const shown = lines.slice(0, 3);
+    if (lines.length > 3) shown[2] = shown[2].slice(0, -1) + '…';
+    const bw = Math.max(...shown.map(t => g.measureText(t).width)) + 24;
+    const bh = shown.length * 22 + 14;
     const bubX = lieTagY !== null ? lieTagY.x : p.x;          // 躺姿气泡在床上方名字牌之上
-    const bubY = lieTagY !== null ? tagY - 44 : p.y - 128;
+    const bubY = (lieTagY !== null ? tagY - 10 : p.y - 94) - bh;
     g.fillStyle = 'rgba(255,255,255,.96)';
-    roundRect(g, bubX - bw / 2, bubY, bw, 34, 10); g.fill();
+    roundRect(g, bubX - bw / 2, bubY, bw, bh, 10); g.fill();
     g.beginPath();                                            // 气泡小尾巴指向人物
-    g.moveTo(bubX - 7, bubY + 33); g.lineTo(bubX + 7, bubY + 33); g.lineTo(bubX, bubY + 43);
+    g.moveTo(bubX - 7, bubY + bh - 1); g.lineTo(bubX + 7, bubY + bh - 1); g.lineTo(bubX, bubY + bh + 9);
     g.closePath(); g.fill();
     g.fillStyle = '#26303a';
-    g.fillText(p.bubble.length > 18 ? p.bubble.slice(0, 18) + '…' : p.bubble, bubX, bubY + 18);
+    shown.forEach((t, i) => g.fillText(t, bubX, bubY + 18 + i * 22));
   }
 }
 
@@ -919,16 +929,17 @@ function updateSceneUI(now) {
   if (now - lastSceneUiAt < 120) return;
   lastSceneUiAt = now;
   const enterBtn = $('btn-enter-building'), exitBtn = $('btn-exit-building'),
-        seatBtn = $('btn-seat'), sceneLabel = $('scene-label'), talkBtn = $('btn-dorm-talk');
+        seatBtn = $('btn-seat'), sceneLabel = $('scene-label'), talkBtn = $('btn-dorm-talk'),
+        talkBar = $('dorm-talk-bar');
   if (!entered) {
     enterBtn.classList.add('hidden'); exitBtn.classList.add('hidden');
     seatBtn.classList.add('hidden'); sceneLabel.classList.add('hidden');
-    talkBtn.classList.add('hidden');
+    talkBtn.classList.add('hidden'); talkBar.classList.add('hidden');
     return;
   }
   if (me.scene === 'outdoor') {
     exitBtn.classList.add('hidden'); seatBtn.classList.add('hidden');
-    talkBtn.classList.add('hidden');
+    talkBtn.classList.add('hidden'); talkBar.classList.add('hidden');
     sceneLabel.classList.add('hidden');
     $('minimap').classList.remove('hidden');
     currentEntrance = myActivity() ? null : M.ENTRANCES.find(e =>
@@ -951,13 +962,15 @@ function updateSceneUI(now) {
     const seat = seatOf(me);
     seatBtn.textContent = seat && seat.pose === 'lie' ? '起床' : '站起来';
     seatBtn.classList.remove('hidden');
-    // 躺在宿舍床上才有「和舍友说话」按钮，站起来消失
-    talkBtn.classList.toggle('hidden',
-      !(me.pose === 'lie' && ent && (ent.type === 'dorm' || ent.type === 'dorm8')));
+    // 躺在宿舍床上才有「和舍友说话」按钮+自定义输入框，站起来消失
+    const canTalk = me.pose === 'lie' && ent && (ent.type === 'dorm' || ent.type === 'dorm8');
+    talkBtn.classList.toggle('hidden', !canTalk);
+    talkBar.classList.toggle('hidden', !canTalk);
+    if (!canTalk && document.activeElement === $('dorm-talk-input')) $('dorm-talk-input').blur();
     currentSeat = null;
     return;
   }
-  talkBtn.classList.add('hidden');
+  talkBtn.classList.add('hidden'); talkBar.classList.add('hidden');
   const taken = new Set();
   others.forEach(o => { if (o.scene === me.scene && o.seat) taken.add(o.seat); });
   let best = null, bd = 1e9;
@@ -988,8 +1001,30 @@ $('btn-exit-building').onclick = () => {
 };
 $('btn-dorm-talk').onclick = () => {
   if (!wsOpen) return toast('还没连上服务器，稍等一下');
-  send({ type: 'dorm_talk' }); // 台词由服务端轮换并广播给同宿舍的人
+  send({ type: 'dorm_talk' }); // 不带 text：台词由服务端轮换并广播给同宿舍的人
 };
+function sendDormTalk() { // 自定义夜聊：自己想说的话，服务端校验后广播给同宿舍
+  const input = $('dorm-talk-input'), v = input.value.trim();
+  if (!v) return toast('先写点想说的话吧');
+  if ([...v].length > 30) return toast('太长啦，30字以内慢慢说');
+  if (!wsOpen) return toast('还没连上服务器，稍等一下');
+  send({ type: 'dorm_talk', text: v });
+  input.value = '';
+}
+$('dorm-talk-send').onclick = sendDormTalk;
+$('dorm-talk-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); sendDormTalk(); }
+});
+// 手机键盘弹出时把输入框抬到键盘上方，不被遮挡
+if (window.visualViewport) {
+  const liftTalkBar = () => {
+    const vv = window.visualViewport;
+    const covered = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+    $('dorm-talk-bar').style.bottom = (246 + covered) + 'px';
+  };
+  window.visualViewport.addEventListener('resize', liftTalkBar);
+  window.visualViewport.addEventListener('scroll', liftTalkBar);
+}
 $('btn-seat').onclick = () => {
   if (!wsOpen) return toast('还没连上服务器，稍等一下');
   if (me.seat) { send({ type: 'seat_leave' }); return; }
@@ -1375,7 +1410,8 @@ function onMsg(m) {
     case 'dorm_talk': {
       const o = m.id === me.id ? me : others.get(m.id);
       if (o && o.scene === m.scene) { // 只显示同宿舍人的夜聊气泡+动作
-        o.bubble = m.text; o.bubbleAt = Date.now(); o.bubbleDur = 3200; o.talkAt = Date.now();
+        o.bubble = m.text; o.bubbleAt = Date.now(); o.talkAt = Date.now();
+        o.bubbleDur = [...m.text].length > 14 ? 4600 : 3200; // 长句多停一会儿看得完
       }
       break; }
     case 'dorm_talk_rejected':
