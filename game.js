@@ -475,20 +475,107 @@ function nearGaokaoSign() {
   return entered && me.scene === 'outdoor' &&
     Math.hypot(me.x - M.GAOKAO_SIGN.cx, me.y - (M.GAOKAO_SIGN.baseY - 39)) <= M.GAOKAO_SIGN.radius;
 }
+/* 学校大门（照真实大门重画）：单根中央米色石柱（校名竖排），柱顶宽大
+   弧形帆式顶棚向两侧伸展——顶棚有厚度（浅灰面+深色底+两端上翘），
+   斜撑与拉索连回石柱，不再是一条飘着的细弧线；两侧伸缩栅栏门，
+   右侧红瓦顶门卫室（建筑表 guard）。顶棚半宽 188，西端 x=1407 只掠过留言墙
+   东北角一小块（墙东缘 x=1444），不遮墙名牌与便签主体，出生点在棚下、人物后画，不挡出生点/留言墙/NPC。 */
 function drawGate(g) {
-  const gx = Math.round(1100 * M.SCALE), gy = Math.round(2956 * M.SCALE);
-  g.fillStyle = '#5b5f66'; g.fillRect(Math.round(56 * M.SCALE), gy - 6, M.WORLD.w - Math.round(112 * M.SCALE), 12);  // 南围墙线
-  g.fillStyle = '#e8dcc0'; g.fillRect(gx - 26, gy - 96, 52, 104);        // 米黄石柱
-  g.fillStyle = '#cbbd97'; g.fillRect(gx - 26, gy - 96, 52, 10);
+  const gx = Math.round(1100 * M.SCALE), gy = Math.round(2956 * M.SCALE); // gx=1595, gy=4286
+  const base = gy + 12;                       // 石柱底座底边 y=4298
+  // 南围墙线（大门开口两侧的低墙，门洞段留给伸缩门）
+  g.fillStyle = '#7c7668';
+  g.fillRect(Math.round(56 * M.SCALE), base - 20, gx - 330 - Math.round(56 * M.SCALE), 20);
+  g.fillRect(gx + 330, base - 20, M.WORLD.w - Math.round(56 * M.SCALE) - (gx + 330), 20);
+  g.fillStyle = '#9a937f';
+  g.fillRect(Math.round(56 * M.SCALE), base - 26, gx - 330 - Math.round(56 * M.SCALE), 7);
+  g.fillRect(gx + 330, base - 26, M.WORLD.w - Math.round(56 * M.SCALE) - (gx + 330), 7);
+  // 地面阴影：顶棚投影 + 石柱投影（先画，压在地面上）
+  g.fillStyle = 'rgba(20,30,20,.20)';
+  g.beginPath(); g.ellipse(gx + 14, base + 6, 218, 26, 0, 0, 7); g.fill();
+  g.fillStyle = 'rgba(20,30,20,.16)';
+  g.beginPath(); g.ellipse(gx + 30, base + 2, 120, 15, 0, 0, 7); g.fill();
+  // 两侧伸缩栅栏门：上下横轨 + 竖杆 + 交叉斜杆，东段连到门卫室西墙
+  const fence = (x0, x1) => {
+    const top = base - 52, bot = base - 6;
+    g.strokeStyle = '#4c565e'; g.lineWidth = 4;
+    g.beginPath(); g.moveTo(x0, top); g.lineTo(x1, top);
+    g.moveTo(x0, bot); g.lineTo(x1, bot); g.stroke();
+    g.lineWidth = 2.4; g.strokeStyle = '#66727b';
+    for (let x = x0 + 6; x < x1 - 2; x += 17) {
+      g.beginPath(); g.moveTo(x, top); g.lineTo(x, bot); g.stroke();
+    }
+    g.lineWidth = 2; g.strokeStyle = 'rgba(90,102,112,.75)';
+    for (let x = x0 + 4; x + 34 <= x1; x += 34) {
+      g.beginPath(); g.moveTo(x, bot); g.lineTo(x + 34, top);
+      g.moveTo(x, top); g.lineTo(x + 34, bot); g.stroke();
+    }
+    g.fillStyle = '#39424a'; // 门端立柱 + 滚轮
+    g.fillRect(x0 - 4, top - 6, 8, bot - top + 8);
+    g.fillRect(x1 - 4, top - 6, 8, bot - top + 8);
+    g.beginPath(); g.arc(x0, base - 2, 5, 0, 7); g.arc(x1, base - 2, 5, 0, 7); g.fill();
+  };
+  fence(gx - 326, gx - 46);
+  fence(gx + 46, gx + 234);                   // 东端 x=1829，贴门卫室（x=1833）
+  // 中央石柱：宽 64、高 180，左右面分色出体积，柱头/柱础外挑
+  const pw = 64, pTop = base - 180;
+  g.fillStyle = '#d9c9a3'; g.fillRect(gx - pw / 2, pTop, pw, 180);          // 柱身米色
+  g.fillStyle = '#c3ae83'; g.fillRect(gx + pw / 2 - 15, pTop, 15, 180);     // 右侧暗面
+  g.fillStyle = '#efe3c4'; g.fillRect(gx - pw / 2, pTop, 10, 180);          // 左侧亮面
+  g.strokeStyle = 'rgba(150,130,95,.5)'; g.lineWidth = 1.6;                 // 石材横缝
+  for (let y = pTop + 30; y < base - 16; y += 30) {
+    g.beginPath(); g.moveTo(gx - pw / 2 + 3, y); g.lineTo(gx + pw / 2 - 3, y); g.stroke();
+  }
+  g.fillStyle = '#bfa87c'; g.fillRect(gx - pw / 2 - 9, pTop - 4, pw + 18, 16); // 柱头
+  g.fillStyle = '#a98f61'; g.fillRect(gx - pw / 2 - 9, pTop + 9, pw + 18, 4);
+  g.fillStyle = '#cbb98f'; g.fillRect(gx - pw / 2 - 11, base - 20, pw + 22, 20); // 柱础
+  g.fillStyle = '#a98f61'; g.fillRect(gx - pw / 2 - 11, base - 20, pw + 22, 5);
+  // 校名竖排（刻字深褐，居中于柱身亮面区）
   g.fillStyle = '#4a3b28'; g.font = 'bold 21px "KaiTi","STKaiti",serif';
-  g.textAlign = 'center';
-  '深州长江中学'.split('').forEach((ch, i) => g.fillText(ch, gx, gy - 72 + i * 24));
-  g.fillStyle = '#d9d4c8';                                               // 弧形悬挑顶盖
-  g.beginPath(); g.moveTo(gx - 150, gy - 96);
-  g.quadraticCurveTo(gx, gy - 158, gx + 150, gy - 96);
-  g.quadraticCurveTo(gx, gy - 122, gx - 150, gy - 96); g.closePath(); g.fill();
-  g.fillStyle = '#8f8a7c';
-  for (let i = -5; i <= 5; i++) { g.beginPath(); g.arc(gx + i * 27, gy - 104 - (25 - Math.abs(i) * 4), 3.4, 0, 7); g.fill(); }
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  '深州长江中学'.split('').forEach((ch, i) => g.fillText(ch, gx - 4, pTop + 34 + i * 21.5));
+  // 帆式顶棚：半宽 188，两端上翘，中心隆起；棚面近等厚（约22），
+  // 先画深色底面（厚度边），再画浅灰顶面；中央桅杆自柱头升起托住
+  // 棚心，斜撑与拉索连回柱身/桅杆，顶棚与石柱连成一体
+  const tipY = pTop - 26, peakY = pTop - 78;
+  g.fillStyle = '#c9b586'; g.fillRect(gx - 13, peakY + 14, 26, pTop - peakY - 8); // 中央桅杆
+  g.fillStyle = '#b39d6e'; g.fillRect(gx + 4, peakY + 14, 9, pTop - peakY - 8);
+  const sailPath = (dy) => {
+    g.beginPath();
+    g.moveTo(gx - 188, tipY + dy);
+    g.bezierCurveTo(gx - 145, peakY + 22 + dy, gx - 65, peakY + dy, gx, peakY + dy);
+    g.bezierCurveTo(gx + 65, peakY + dy, gx + 145, peakY + 22 + dy, gx + 188, tipY + dy);
+    g.bezierCurveTo(gx + 145, peakY + 44 + dy, gx + 65, peakY + 23 + dy, gx, peakY + 23 + dy);
+    g.bezierCurveTo(gx - 65, peakY + 23 + dy, gx - 145, peakY + 44 + dy, gx - 188, tipY + dy);
+    g.closePath();
+  };
+  sailPath(11); g.fillStyle = '#5d6066'; g.fill();                          // 深色底面（厚度边）
+  sailPath(0);
+  const grad = g.createLinearGradient(0, peakY, 0, peakY + 46);
+  grad.addColorStop(0, '#f4f2ec'); grad.addColorStop(.55, '#dbd8ce'); grad.addColorStop(1, '#bdb9ac');
+  g.fillStyle = grad; g.fill();                                             // 浅灰顶面
+  g.strokeStyle = 'rgba(90,88,80,.65)'; g.lineWidth = 2.4; sailPath(0); g.stroke();
+  // 棚面肋条：沿棚面弧度自棚心向两翼展开
+  g.strokeStyle = 'rgba(120,118,108,.55)'; g.lineWidth = 2;
+  [-150, -100, -50, 50, 100, 150].forEach(dx => {
+    const ty = peakY + 4 + Math.abs(dx) * .24;
+    g.beginPath(); g.moveTo(gx + dx * .18, peakY + 20);
+    g.quadraticCurveTo(gx + dx * .6, ty + 8, gx + dx, ty + 12);
+    g.stroke();
+  });
+  g.beginPath(); g.moveTo(gx, peakY + 3); g.lineTo(gx, peakY + 21); g.stroke(); // 中脊
+  // 斜撑（柱身上部 -> 两翼棚底）+ 拉索（桅杆顶 -> 棚尖）
+  g.strokeStyle = '#6e6a5e'; g.lineWidth = 5; g.lineCap = 'round';
+  [-1, 1].forEach(s => {
+    g.beginPath(); g.moveTo(gx + s * 26, pTop + 40); g.lineTo(gx + s * 126, peakY + 42); g.stroke();
+  });
+  g.strokeStyle = 'rgba(80,78,70,.8)'; g.lineWidth = 2.2;
+  [-1, 1].forEach(s => {
+    g.beginPath(); g.moveTo(gx, peakY + 16); g.lineTo(gx + s * 181, tipY + 8); g.stroke();
+    g.fillStyle = '#8f8a7c';
+    g.beginPath(); g.arc(gx + s * 181, tipY + 8, 4, 0, 7); g.fill();        // 拉索锚点
+  });
+  g.lineCap = 'butt';
 }
 function drawGround(g, cam) {
   const x0 = Math.max(0, cam.x - 60), y0 = Math.max(0, cam.y - 60);
