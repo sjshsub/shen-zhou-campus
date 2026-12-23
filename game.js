@@ -107,7 +107,8 @@ let phoneBusy = {};                          // phoneId -> playerId（电话占�
 const SPEED = 246;
 const AUTHOR_SPEED = 680;      // 作者特权解锁后移动速度（约普通2.8倍）
 let authorUnlocked = false;    // 作者特权（名字「作者测试」+口令，服务端校验后开启）
-const AUTHOR_TEST_NAME = '作者测试'; // 该名字进游戏不用填届别（前后端一致）
+const AUTHOR_TEST_NAME = '作者测试'; // 该名字进游戏不用填届别，改填作者口令（前后端一致）
+let entryAuthorCode = ''; // 入口填的作者口令（仅内存，join/重连时随名字一起发服务端校验）
 const cohortPart = c => c ? ' · ' + c + '届' : ''; // 无届别时不显示「届」
 function mySpeed() { return authorUnlocked ? AUTHOR_SPEED : SPEED; }
 /* 分步移动：高速时拆成小步做碰撞，防穿墙/穿栅栏 */
@@ -2743,6 +2744,7 @@ function connect() {
     wsOpen = true; reconnectMs = 1500;
     $('wake').classList.add('hidden');
     send({ type: 'join', name: me.name, cohort: me.cohort, gender: me.gender, hair: me.hair,
+      authorCode: me.name === AUTHOR_TEST_NAME ? entryAuthorCode : undefined,
            secret: me.secret || undefined, x: me.x, y: me.y });
   };
   sock.onmessage = ev => { if (ws !== sock) return;
@@ -2783,7 +2785,11 @@ function onMsg(m) {
       updateMemoirCount(m.memoirCount);
       activities = m.activities || [];
       phoneBusy = m.phoneBusy || {};
-      me.phone = null; me.author = false; authorUnlocked = false; adminMode = false; adminCode = ''; updateAuthorUi();
+      me.phone = null;
+      const wasAuthor = authorUnlocked;
+      me.author = !!m.author; authorUnlocked = !!m.author; // 入口口令对了，welcome 直接带权益
+      adminMode = authorUnlocked; adminCode = ''; updateAuthorUi();
+      if (authorUnlocked && !wasAuthor) toast('🔑 作者特权已开启：加速移动、发公告、删任意留言、红字聊天');
       applyWeather(m.weather);
       if (m.serverNow) serverOffset = m.serverNow - Date.now();
       $('chat-list').innerHTML = '';
@@ -3001,6 +3007,24 @@ function onMsg(m) {
       me.x = m.x; me.y = m.y; lastActUiAt = 0; break;
     case 'correction':
       me.x = m.x; me.y = m.y; break;
+    case 'join_rejected': // 作者口令不正确等：退回入口重填，不进游戏
+      entered = false;
+      $('hud').classList.add('hidden'); $('entry').classList.remove('hidden');
+      syncEntryRows();
+      if (ws) { const s = ws; ws = null; wsOpen = false; try { s.close(); } catch (e) {} }
+      toastEntry(m.reason || '进不去，再检查一下');
+      break;
+    case 'profile_rejected': // 改形象被拒（如改成作者测试但口令不对）：恢复原形象并退回入口
+      if (m.profile) { me.name = m.profile.name; me.cohort = m.profile.cohort;
+        me.gender = m.profile.gender; me.hair = m.profile.hair;
+        $('f-name').value = me.name; $('f-cohort').value = me.cohort; syncEntryRows();
+        gender = me.gender; hair = me.hair;
+        $('g-male').classList.toggle('on', gender === 'male');
+        $('g-female').classList.toggle('on', gender === 'female'); buildHairs(); }
+      $('entry').classList.remove('hidden');
+      updateAuthorUi();
+      toastEntry(m.reason || '改不了，再检查一下');
+      break;
     case 'error':
       toast(m.reason || '出错了'); break;
   }
@@ -3563,16 +3587,22 @@ const isBannedName = n => {
   const s = String(n || '').replace(/[\s\u200b-\u200d\ufeff·.\-_]/g, '');
   return BANNED_NAMES.some(b => s.includes(b));
 };
-function syncCohortRow() { // 起名「作者测试」时整行届别隐藏，不用填
-  $('f-cohort-row').classList.toggle('hidden', $('f-name').value.trim() === AUTHOR_TEST_NAME);
+function syncEntryRows() { // 起名「作者测试」时届别行换成作者口令行，输对直接进并获权益
+  const isTest = $('f-name').value.trim() === AUTHOR_TEST_NAME;
+  $('f-cohort-row').classList.toggle('hidden', isTest);
+  $('f-author-row').classList.toggle('hidden', !isTest);
 }
-$('f-name').addEventListener('input', syncCohortRow); syncCohortRow();
+$('f-name').addEventListener('input', syncEntryRows); syncEntryRows();
 $('btn-enter').onclick = () => {
   const name = $('f-name').value.trim();
   const cohort = name === AUTHOR_TEST_NAME ? '' : $('f-cohort').value.trim();
   if (!name) return toastEntry('先填一下姓名');
   if (isBannedName(name)) return toastEntry('这个名字不能用，换个名字吧');
   if (name !== AUTHOR_TEST_NAME && !/^\d{4}$/.test(cohort)) return toastEntry('届别填四位年份，如 2023');
+  const code = $('f-author-code').value.trim();
+  if (name === AUTHOR_TEST_NAME && !code && !authorUnlocked) return toastEntry('输入作者口令');
+  if (name === AUTHOR_TEST_NAME) { if (code) entryAuthorCode = code; }
+  else entryAuthorCode = '';
   const first = !entered;
   me.name = name; me.cohort = cohort; me.gender = gender; me.hair = hair;
   updateAuthorUi();
@@ -3580,7 +3610,7 @@ $('btn-enter').onclick = () => {
   $('hud').classList.remove('hidden');
   entered = true; setOnline();
   if (first) connect();
-  else if (wsOpen) send({ type: 'profile', name, cohort, gender, hair });
+  else if (wsOpen) send({ type: 'profile', name, cohort, gender, hair, authorCode: name === AUTHOR_TEST_NAME ? entryAuthorCode : undefined });
 };
 function toastEntry(t) { alert(t); }
 

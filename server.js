@@ -539,8 +539,11 @@ wss.on('connection', ws => {
     if (m.type === 'join' && !me) {
       const name = clean(m.name, 12);
       const cohort = name === AUTHOR_NAME ? '' : clean(m.cohort, 6); // 作者测试不用届别
-      if (!name || (name !== AUTHOR_NAME && !/^\d{4}$/.test(cohort))) return send({ type: 'error', reason: '姓名或届别不正确' });
-      if (isBannedName(name)) return send({ type: 'error', reason: '这个名字不能用，换个名字吧' });
+      if (!name || (name !== AUTHOR_NAME && !/^\d{4}$/.test(cohort))) return send({ type: 'join_rejected', reason: '姓名或届别不正确' });
+      if (isBannedName(name)) return send({ type: 'join_rejected', reason: '这个名字不能用，换个名字吧' });
+      // 作者测试在入口输口令：对了直接进并获权益，错了不进游戏（退回入口重输）
+      const isAuthor = name === AUTHOR_NAME && authorCodeOk(m.authorCode);
+      if (name === AUTHOR_NAME && !isAuthor) return send({ type: 'join_rejected', reason: '作者口令不正确' });
       // 凭私密凭证恢复身份（防冒充：公开 id 不能当凭证）
       let id = m.secret && bySecret.get(m.secret);
       let secret = id ? m.secret : crypto.randomBytes(24).toString('hex');
@@ -555,14 +558,14 @@ wss.on('connection', ws => {
         x: M.SPAWN.x + (Math.random() * 60 - 30), y: M.SPAWN.y,
         dir: 'up', moving: false, activity: null,
         scene: 'outdoor', pose: null, seat: null, returnX: 0, returnY: 0,
-        author: false, lastPosAt: Date.now(), lastChatAt: 0, lastNoteAt: 0, lastReplyAt: 0, lastLikeAt: 0, lastEmoteAt: 0, lastPmAt: 0, lastDormTalkAt: 0, dormTalkIdx: 0, lastDeleteAt: 0, lastAdminAt: 0, phone: null, lastGreetAt: 0, lastMemoirAt: 0 };
+        author: isAuthor, lastPosAt: Date.now(), lastChatAt: 0, lastNoteAt: 0, lastReplyAt: 0, lastLikeAt: 0, lastEmoteAt: 0, lastPmAt: 0, lastDormTalkAt: 0, dormTalkIdx: 0, lastDeleteAt: 0, lastAdminAt: 0, phone: null, lastGreetAt: 0, lastMemoirAt: 0 };
       players.set(id, me); bySecret.set(secret, id);
       await noteOnlinePeak(); // 破纪录则更新历史最高并落盘
       send({ type: 'welcome', id, secret, online: players.size,
         peak: peak.count, peakAt: peak.at, serverNow: Date.now(),
         players: [...players.values()].map(pub), notes: notesCache, chat: chatHistory,
         activities: actList(), weather: weatherCache,
-        announce: announceCache, checkins: me.checkins, title: me.title, author: false,
+        announce: announceCache, checkins: me.checkins, title: me.title, author: me.author,
         phoneBusy: phoneBusyObj(), memoirCount: memoirCreators.size });
       broadcast({ type: 'player_joined', player: pub(me), online: players.size,
         peak: peak.count, peakAt: peak.at }, id);
@@ -823,8 +826,18 @@ wss.on('connection', ws => {
       }
     } else if (m.type === 'profile') {
       const newName = clean(m.name, 12);
-      if (newName && isBannedName(newName)) send({ type: 'error', reason: '这个名字不能用，换个名字吧' });
-      else me.name = newName || me.name;
+      if (newName && isBannedName(newName)) return send({ type: 'profile_rejected', reason: '这个名字不能用，换个名字吧',
+        profile: { name: me.name, cohort: me.cohort, gender: me.gender, hair: me.hair } });
+      // 改形象改成作者测试同样要在入口输对口令（已解锁的保持权益，不用重输）
+      if (newName === AUTHOR_NAME && !me.author && !authorCodeOk(m.authorCode))
+        return send({ type: 'profile_rejected', reason: '作者口令不正确',
+          profile: { name: me.name, cohort: me.cohort, gender: me.gender, hair: me.hair } });
+      me.name = newName || me.name;
+      if (me.name === AUTHOR_NAME && !me.author) { // 入口口令对了，直接获权益
+        me.author = true;
+        send({ type: 'author_unlocked' });
+        broadcast({ type: 'player_author', id: me.id, author: true });
+      }
       if (me.author && me.name !== AUTHOR_NAME) { // 改名离开作者身份，特权立即失效
         me.author = false;
         broadcast({ type: 'player_author', id: me.id, author: false });
