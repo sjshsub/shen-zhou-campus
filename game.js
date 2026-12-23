@@ -10,6 +10,22 @@ function resize() {
   canvas.width = VW * DPR; canvas.height = VH * DPR;
 }
 window.addEventListener('resize', resize); resize();
+/* 左上角信息卡可收起/展开，状态记在本机 */
+(function () {
+  const info = $('info'), btn = $('info-toggle');
+  const apply = collapsed => {
+    info.classList.toggle('collapsed', collapsed);
+    btn.textContent = collapsed ? '▾' : '▴';
+    btn.title = collapsed ? '展开信息' : '收起信息';
+    btn.setAttribute('aria-expanded', String(!collapsed));
+  };
+  apply(localStorage.getItem('campus_info_collapsed') === '1');
+  btn.onclick = () => {
+    const collapsed = !info.classList.contains('collapsed');
+    apply(collapsed);
+    localStorage.setItem('campus_info_collapsed', collapsed ? '1' : '0');
+  };
+})();
 
 /* ---------- 发型 ---------- */
 const HAIRS = {
@@ -191,6 +207,9 @@ const trees = [];
     const inWestCorridor = t.x > 60 && t.x < 370 && t.y > 3150 && t.y < 3660;
     const inEastCorridor = t.x > 2840 && t.x < 3130 && t.y > 3150 && t.y < 3660;
     if (inWestCorridor || inEastCorridor) trees.splice(i, 1);
+    // 陶行知雕像所在草坪（超市南、食堂东、中轴大道西）不留绿色植物，
+    // 2026-12-23 用户要求把小人所在草坪的植物都去掉
+    else if (t.x > 840 && t.x < 1400 && t.y > 2050 && t.y < 2900) trees.splice(i, 1);
   }
 })();
 /* 树干碰撞（仅客户端）：树干宽 9*s，取半径 6*s 与人物半径 14 相称，
@@ -2739,6 +2758,7 @@ window.addEventListener('keydown', e => {
    （服务端不下发，小地图也没点），同场景靠近320px才现身；
    躲藏30秒找的人冻结闭眼，寻找时间按人数算，被抓变帮手。 */
 let hideState = null, hidePanelOpen = false, hideBannerSec = -1, hideUiSuppressed = false;
+let hideFinishTimer = null;
 const hideSeekSide = r => r === 'seeker' || r === 'helper';
 function myHideRole() {
   if (!hideState || !me.id) return null;
@@ -2789,9 +2809,13 @@ function applyHideState(hide, event) {
   const prevPhase = hideState && hideState.phase;
   hideState = hide || null;
   if (event) { toast(event); addSys(event); }
-  if (hideState && hideState.phase === 'finished' && prevPhase !== 'finished')
-    hidePanelOpen = true; // 结算自动弹面板看结果
-  if (!hideState) hidePanelOpen = false;
+  if (hideState && hideState.phase === 'finished' && prevPhase !== 'finished') {
+    hidePanelOpen = true; // 结算自动弹面板看结果，5秒后自动关
+    clearTimeout(hideFinishTimer);
+    hideFinishTimer = setTimeout(() => { hidePanelOpen = false; renderHidePanel(); }, 5000);
+  }
+  if (!hideState) { hidePanelOpen = false; clearTimeout(hideFinishTimer); }
+  if (hideState && hideState.phase !== 'finished') clearTimeout(hideFinishTimer);
   hideBannerSec = -1;
   syncHidePlayingUI();
   renderHidePanel();
@@ -2828,8 +2852,9 @@ function renderHidePanel() {
       (r.reason ? `<div class="hide-tip">${esc(r.reason)}</div>` : '') +
       `<div class="hide-roster">${roster}</div>` +
       (r.survivors.length ? `<div>🌟 没被找到：${r.survivors.map(esc).join('、')}</div>` : '') +
-      `<div class="hide-tip">关掉面板就能再发起一局。</div>`;
-    btns = `<button type="button" class="primary" data-hide-act="close">知道了</button>`;
+      `<div class="hide-tip">5 秒后自动关闭，之后就能再发起一局。</div>`;
+    btns = `<button type="button" class="primary" data-hide-act="create">🫣 再来一局</button>` +
+      `<button type="button" data-hide-act="close">知道了</button>`;
   }
   body.innerHTML = html;
   acts.innerHTML = btns;

@@ -370,7 +370,7 @@ export class CampusRoom {
       ? '🏆 躲猫猫结束：躲的人全被抓到了，找的人赢！'
       : '🏆 躲猫猫结束：还有 ' + survivors.length + ' 人没被找到，躲的人赢！');
     g.timers.push(setTimeout(() => {
-      if (this.hideGame === g) { this.hideGame = null; this.hideBroadcast(); } }, 25000));
+      if (this.hideGame === g) { this.hideGame = null; this.hideBroadcast(); } }, 5000)); // 结算5秒后清局，可再发起
   }
   hideCatchCheck() {
     const g = this.hideGame;

@@ -527,7 +527,7 @@ function hideEnd(winner, reason) {
   hideBroadcast(winner === 'seekers'
     ? '🏆 躲猫猫结束：躲的人全被抓到了，找的人赢！'
     : '🏆 躲猫猫结束：还有 ' + survivors.length + ' 人没被找到，躲的人赢！');
-  g.timers.push(setTimeout(() => { if (hideGame === g) { hideGame = null; hideBroadcast(); } }, 25000));
+  g.timers.push(setTimeout(() => { if (hideGame === g) { hideGame = null; hideBroadcast(); } }, 5000)); // 结算5秒后清局，可再发起
 }
 function hideCatchCheck() { // 寻找阶段：找的人/帮手碰到躲的人即抓到
   if (!hideGame || hideGame.phase !== 'seeking') return;
