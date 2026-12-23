@@ -68,6 +68,12 @@ async function sha256Hex(t) {
 const SPAWN = { x: 1595, y: 4118 };
 const WORLD = { w: 3190, h: 4350 }; // 地图放大1.45倍后，与 public/map-data.js 一致
 const clean = (s, n) => String(s || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, n);
+/* 禁用名字：去掉空格/分隔符后包含即拦截，防加空格绕过（前后端一致） */
+const BANNED_NAMES = ['张胖胖'];
+const isBannedName = n => {
+  const s = String(n || '').replace(/[\s\u200b-\u200d\ufeff·.\-_]/g, '');
+  return BANNED_NAMES.some(b => s.includes(b));
+};
 const validImage = u => typeof u === 'string' && u.length <= 300000 &&
   /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(u);
 const hex = n => [...crypto.getRandomValues(new Uint8Array(n))].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -342,6 +348,7 @@ export class CampusRoom {
       if (m.type === 'join' && !me) {
         const name = clean(m.name, 12), cohort = clean(m.cohort, 6);
         if (!name || !/^\d{4}$/.test(cohort)) return send({ type: 'error', reason: '姓名或届别不正确' });
+        if (isBannedName(name)) return send({ type: 'error', reason: '这个名字不能用，换个名字吧' });
         let id = m.secret && this.bySecret.get(m.secret);
         const secret = id ? m.secret : hex(24);
         if (!id) id = hex(8);
@@ -607,7 +614,9 @@ export class CampusRoom {
         // 客户端已节流到5Hz，这里直接增量广播单人位置
         this.broadcast({ type: 'positions', players: [{ id: me.id, x: Math.round(x), y: Math.round(y), dir: me.dir, moving: me.moving, scene: 'outdoor', pose: null, seat: null }] }, server);
       } else if (m.type === 'profile') {
-        me.name = clean(m.name, 12) || me.name;
+        const newName = clean(m.name, 12);
+        if (newName && isBannedName(newName)) send({ type: 'error', reason: '这个名字不能用，换个名字吧' });
+        else me.name = newName || me.name;
         if (/^\d{4}$/.test(m.cohort || '')) me.cohort = m.cohort;
         me.gender = m.gender === 'female' ? 'female' : 'male';
         if (/^[mf][1-4]$/.test(m.hair || '')) me.hair = m.hair;

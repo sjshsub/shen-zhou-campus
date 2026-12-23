@@ -3521,10 +3521,17 @@ function drawWeatherOverlay(g, now, dt, indoor) {
 }
 
 /* ---------- 进入 ---------- */
+/* 禁用名字：去掉空格/分隔符后包含即拦截，防加空格绕过（前后端一致） */
+const BANNED_NAMES = ['张胖胖'];
+const isBannedName = n => {
+  const s = String(n || '').replace(/[\s\u200b-\u200d\ufeff·.\-_]/g, '');
+  return BANNED_NAMES.some(b => s.includes(b));
+};
 $('btn-enter').onclick = () => {
   const name = $('f-name').value.trim();
   const cohort = $('f-cohort').value.trim();
   if (!name) return toastEntry('先填一下姓名');
+  if (isBannedName(name)) return toastEntry('这个名字不能用，换个名字吧');
   if (!/^\d{4}$/.test(cohort)) return toastEntry('届别填四位年份，如 2023');
   const first = !entered;
   me.name = name; me.cohort = cohort; me.gender = gender; me.hair = hair;

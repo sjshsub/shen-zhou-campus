@@ -314,6 +314,12 @@ const bySecret = new Map();  // secret -> id（重连恢复身份）
 const chatHistory = [];      // 最近50条，仅内存
 const MAX_SPEED = 325;       // px/s 服务端上限（客户端246，留余量）
 const clean = (s, n) => String(s || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, n);
+/* 禁用名字：去掉空格/分隔符后包含即拦截，防加空格绕过（前后端一致） */
+const BANNED_NAMES = ['张胖胖'];
+const isBannedName = n => {
+  const s = String(n || '').replace(/[\s\u200b-\u200d\ufeff·.\-_]/g, '');
+  return BANNED_NAMES.some(b => s.includes(b));
+};
 // 留言图片：只接受 jpeg/png 的 data URL，长度上限约300KB 字符
 const validImage = u => typeof u === 'string' && u.length <= 300000 &&
   /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(u);
@@ -502,6 +508,7 @@ wss.on('connection', ws => {
     if (m.type === 'join' && !me) {
       const name = clean(m.name, 12), cohort = clean(m.cohort, 6);
       if (!name || !/^\d{4}$/.test(cohort)) return send({ type: 'error', reason: '姓名或届别不正确' });
+      if (isBannedName(name)) return send({ type: 'error', reason: '这个名字不能用，换个名字吧' });
       // 凭私密凭证恢复身份（防冒充：公开 id 不能当凭证）
       let id = m.secret && bySecret.get(m.secret);
       let secret = id ? m.secret : crypto.randomBytes(24).toString('hex');
@@ -783,7 +790,9 @@ wss.on('connection', ws => {
         }
       }
     } else if (m.type === 'profile') {
-      me.name = clean(m.name, 12) || me.name;
+      const newName = clean(m.name, 12);
+      if (newName && isBannedName(newName)) send({ type: 'error', reason: '这个名字不能用，换个名字吧' });
+      else me.name = newName || me.name;
       if (/^\d{4}$/.test(m.cohort || '')) me.cohort = m.cohort;
       me.gender = m.gender === 'female' ? 'female' : 'male';
       if (/^[mf][1-4]$/.test(m.hair || '')) me.hair = m.hair;
