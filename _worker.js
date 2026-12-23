@@ -147,6 +147,7 @@ export class CampusRoom {
     this.phoneTaken = new Map(); // phoneId -> playerId（墙式电话占用）
     this.peak = undefined;      // 历史最高同时在线 {count, at}（DO storage 'peak'）
     this.memoirCreators = undefined; // 已创建回忆录的人（名字|届别 Set，DO storage 'memoirCreators'）
+    this.hideGame = null; // 躲猫猫一局状态（仅内存，见 hidePub）
   }
   async loadNotes() {
     if (this.notes) return this.notes;
@@ -311,15 +312,129 @@ export class CampusRoom {
     p.seat = null; p.pose = null;
   }
   broadcastScene(p) {
-    this.broadcast({ type: 'player_scene', id: p.id, scene: p.scene,
+    const s = JSON.stringify({ type: 'player_scene', id: p.id, scene: p.scene,
       x: Math.round(p.x), y: Math.round(p.y), dir: p.dir, moving: false,
       pose: p.pose || null, seat: p.seat || null });
+    for (const [ws, o] of this.players)
+      if (this.canSeePos(o, p)) { try { ws.send(s); } catch (e) {} }
   }
   broadcastDormTalk(p, line, text) {
     const s = JSON.stringify({ type: 'dorm_talk', id: p.id, scene: p.scene,
       line, text, at: Date.now() });
     for (const [ws, o] of this.players)
       if (o.scene === p.scene) { try { ws.send(s); } catch (e) {} }
+  }
+
+  /* ---------- 躲猫猫小游戏（服务端权威，同主版本协议） ----------
+     一人发起当找的人，靠近发起人加入当躲的人；躲藏30秒找的人冻结，
+     寻找时间 90+45×躲的人数（上限300秒）；进行中双方位置互不下发，
+     同场景靠近340px才下发；碰到（≤75px）抓到，被抓变帮手一起找。 */
+  hidePub() {
+    const g = this.hideGame; if (!g) return null;
+    return { phase: g.phase, hostId: g.hostId, seekerId: g.seekerId,
+      endsAt: g.endsAt, seekMs: g.seekMs, result: g.result || null,
+      players: [...g.players.values()].map(r => ({ id: r.id, name: r.name,
+        cohort: r.cohort, role: r.role, caughtBy: r.caughtBy || null })) };
+  }
+  hideBroadcast(event) {
+    this.broadcast({ type: 'hide_state', hide: this.hidePub(),
+      event: event || null, serverNow: Date.now() });
+  }
+  hideClearTimers() {
+    if (this.hideGame) { this.hideGame.timers.forEach(t => clearTimeout(t));
+      this.hideGame.timers = []; }
+  }
+  playerById(id) { return [...this.players.values()].find(p => p.id === id) || null; }
+  canSeePos(viewer, target) {
+    const g = this.hideGame;
+    if (!g || (g.phase !== 'hiding' && g.phase !== 'seeking')) return true;
+    const v = g.players.get(viewer.id), t = g.players.get(target.id);
+    if (!v || !t) return true;
+    const seekSide = r => r === 'seeker' || r === 'helper';
+    if (seekSide(v.role) && seekSide(t.role)) return true;
+    if (viewer.scene !== target.scene) return false;
+    return Math.hypot(viewer.x - target.x, viewer.y - target.y) <= 340;
+  }
+  hideEnd(winner, reason) {
+    const g = this.hideGame;
+    if (!g || g.phase === 'finished') return;
+    this.hideClearTimers();
+    g.phase = 'finished'; g.endsAt = null;
+    const survivors = [...g.players.values()].filter(r => r.role === 'hider').map(r => r.name);
+    const caught = [...g.players.values()].filter(r => r.role === 'helper')
+      .map(r => ({ name: r.name, by: r.caughtBy || '' }));
+    const seeker = g.players.get(g.seekerId);
+    g.result = { winner, reason: reason || '', survivors, caught,
+      seekerName: seeker ? seeker.name : '' };
+    this.hideBroadcast(winner === 'seekers'
+      ? '🏆 躲猫猫结束：躲的人全被抓到了，找的人赢！'
+      : '🏆 躲猫猫结束：还有 ' + survivors.length + ' 人没被找到，躲的人赢！');
+    g.timers.push(setTimeout(() => {
+      if (this.hideGame === g) { this.hideGame = null; this.hideBroadcast(); } }, 25000));
+  }
+  hideCatchCheck() {
+    const g = this.hideGame;
+    if (!g || g.phase !== 'seeking') return;
+    const seekSide = r => r === 'seeker' || r === 'helper';
+    const events = [];
+    const seekers = [...g.players.values()].filter(r => seekSide(r.role));
+    for (const h of [...g.players.values()].filter(r => r.role === 'hider')) {
+      const hp = this.playerById(h.id); if (!hp) continue;
+      for (const sr of seekers) {
+        const sp = this.playerById(sr.id); if (!sp) continue;
+        if (sp.scene === hp.scene && Math.hypot(sp.x - hp.x, sp.y - hp.y) <= 75) {
+          h.role = 'helper'; h.caughtBy = sp.name;
+          events.push('🎉 ' + sp.name + ' 抓到了 ' + hp.name + '！' + hp.name + ' 加入寻找队');
+          break;
+        }
+      }
+    }
+    if (!events.length) return;
+    if (![...g.players.values()].some(r => r.role === 'hider')) this.hideEnd('seekers');
+    else this.hideBroadcast(events.join('；'));
+  }
+  hideLeave(p) {
+    const g = this.hideGame;
+    if (!g || !g.players.has(p.id)) return;
+    const r = g.players.get(p.id);
+    g.players.delete(p.id);
+    if (g.phase === 'lobby') {
+      if (p.id === g.hostId) { this.hideClearTimers(); this.hideGame = null;
+        this.hideBroadcast('🫣 躲猫猫取消了（发起人退出了）'); }
+      else this.hideBroadcast(p.name + ' 退出了躲猫猫');
+      return;
+    }
+    if (g.phase === 'finished') {
+      if (!g.players.size) { this.hideClearTimers(); this.hideGame = null; this.hideBroadcast(); }
+      else this.hideBroadcast();
+      return;
+    }
+    if (r.role === 'seeker') {
+      const helper = [...g.players.values()].find(x => x.role === 'helper');
+      if (helper) { helper.role = 'seeker'; g.seekerId = helper.id; g.hostId = helper.id;
+        this.hideBroadcast('👀 找的人退出了，' + helper.name + ' 接替继续找！'); }
+      else this.hideEnd('hiders', '找的人退出了');
+    } else if (r.role === 'hider') {
+      if (![...g.players.values()].some(x => x.role === 'hider')) this.hideEnd('seekers');
+      else this.hideBroadcast(p.name + ' 退出了躲猫猫');
+    } else this.hideBroadcast(p.name + ' 退出了躲猫猫');
+  }
+  hideRevealTo(p, ws) { // 移动后把靠近的对方位置补发给自己
+    const g = this.hideGame;
+    if (!g || (g.phase !== 'hiding' && g.phase !== 'seeking')) return;
+    if (!g.players.has(p.id)) return;
+    const list = [...this.players.values()]
+      .filter(o => o.id !== p.id && g.players.has(o.id) && this.canSeePos(p, o))
+      .map(o => ({ id: o.id, x: Math.round(o.x), y: Math.round(o.y), dir: o.dir,
+        moving: o.moving, scene: o.scene || 'outdoor', pose: o.pose || null, seat: o.seat || null }));
+    if (list.length) { try { ws.send(JSON.stringify({ type: 'positions', players: list })); } catch (e) {} }
+  }
+  broadcastPositions(mover, exceptWs) { // 位置广播按躲猫猫可见性逐人过滤
+    const s = JSON.stringify({ type: 'positions', players: [{ id: mover.id,
+      x: Math.round(mover.x), y: Math.round(mover.y), dir: mover.dir, moving: mover.moving,
+      scene: mover.scene || 'outdoor', pose: mover.pose || null, seat: mover.seat || null }] });
+    for (const [ws, o] of this.players)
+      if (ws !== exceptWs && this.canSeePos(o, mover)) { try { ws.send(s); } catch (e) {} }
   }
   async ensureWeather() { // 20分钟缓存，失败保留旧缓存，广播给所有人保证一致
     if (Date.now() - this.weatherAt < 20 * 60 * 1000) return this.weather;
@@ -394,7 +509,7 @@ export class CampusRoom {
           activities: this.actList(), weather: this.weather,
           announce: await this.loadAnnounce(), checkins: me.checkins, title: me.title, author: me.author,
           phoneBusy: this.phoneBusyObj(),
-          memoirCount: (await this.loadMemoirCreators()).size });
+          memoirCount: (await this.loadMemoirCreators()).size, hide: this.hidePub() });
         this.broadcast({ type: 'player_joined', player: this.pub(me), online: this.players.size,
           ...this.peakFields() }, server);
         this.ensureWeather(); // 过期则刷新并广播 weather
@@ -407,6 +522,8 @@ export class CampusRoom {
         if (!ent) return reject('这栋建筑进不去');
         if (me.scene !== 'outdoor') return reject('你已经在室内了，先出去再进');
         if (me.activity) return reject('先退出活动再进建筑');
+        if (this.hideGame && this.hideGame.phase === 'hiding' && this.hideGame.seekerId === me.id)
+          return reject('闭眼数数中，先别动 🫣');
         if (Math.hypot(me.x - ent.doorX, me.y - ent.doorY) > 120)
           return reject('要走到' + ent.label + '门口才能进去');
         this.releasePhone(me);
@@ -495,6 +612,7 @@ export class CampusRoom {
         const reject = reason => send({ type: 'activity_rejected', zone: m.zone, reason });
         if (!z) return reject('没有这个活动区');
         if (me.scene !== 'outdoor') return reject('活动在室外，先出去再来');
+        if (this.hideGame && this.hideGame.players.has(me.id)) return reject('先退出躲猫猫再参加活动');
         if (me.activity === z.id) return reject('你已经在这里了');
         if (me.activity) return reject('你已经在参加一个活动了，先退出再来');
         if (!nearZone(z, me.x, me.y)) return reject('要走近一点才能加入');
@@ -586,6 +704,8 @@ export class CampusRoom {
       if (m.type === 'pos') {
         const x = Number(m.x), y = Number(m.y);
         if (!isFinite(x) || !isFinite(y)) return;
+        if (this.hideGame && this.hideGame.phase === 'hiding' && this.hideGame.seekerId === me.id)
+          return; // 躲藏阶段找的人原地闭眼，位置冻结
         if (me.scene !== 'outdoor') {
           if (me.seat) return send({ type: 'correction', x: Math.round(me.x), y: Math.round(me.y) });
           const nowI = Date.now(), dtI = Math.max((nowI - me.lastPosAt) / 1000, .05);
@@ -596,9 +716,8 @@ export class CampusRoom {
           me.x = x; me.y = y; me.lastPosAt = nowI;
           me.dir = ['up','down','left','right'].includes(m.dir) ? m.dir : me.dir;
           me.moving = !!m.moving;
-          this.broadcast({ type: 'positions', players: [{ id: me.id,
-            x: Math.round(x), y: Math.round(y), dir: me.dir, moving: me.moving,
-            scene: me.scene, pose: me.pose || null, seat: me.seat || null }] }, server);
+          this.broadcastPositions(me, server);
+          this.hideRevealTo(me, server); this.hideCatchCheck();
           return;
         }
         if (me.activity) {
@@ -636,8 +755,9 @@ export class CampusRoom {
             this.broadcastActs();
           }
         }
-        // 客户端已节流到5Hz，这里直接增量广播单人位置
-        this.broadcast({ type: 'positions', players: [{ id: me.id, x: Math.round(x), y: Math.round(y), dir: me.dir, moving: me.moving, scene: 'outdoor', pose: null, seat: null }] }, server);
+        // 客户端已节流到5Hz，这里直接增量广播单人位置（躲猫猫进行中按可见性过滤）
+        this.broadcastPositions(me, server);
+        this.hideRevealTo(me, server); this.hideCatchCheck();
       } else if (m.type === 'profile') {
         const newName = clean(m.name, 12);
         if (newName && isBannedName(newName)) return send({ type: 'profile_rejected', reason: '这个名字不能用，换个名字吧',
@@ -850,6 +970,7 @@ export class CampusRoom {
         if (!ph) return reject('没有这台电话');
         if (me.scene !== 'outdoor') return reject('电话墙在室外，先出去再打');
         if (me.activity) return reject('先退出活动再打电话');
+        if (this.hideGame && this.hideGame.players.has(me.id)) return reject('先退出躲猫猫再打电话');
         if (!nearPhoneWall(phoneWallById(ph.wall), me.x, me.y))
           return reject('要走到电话墙边才能打电话');
         const taker = this.phoneTaken.get(ph.id);
@@ -861,6 +982,60 @@ export class CampusRoom {
         this.broadcast({ type: 'phone_state', phones: this.phoneBusyObj() });
       } else if (m.type === 'phone_leave') {
         this.releasePhone(me);
+      } else if (m.type === 'hide_create' || m.type === 'hide_join' ||
+                 m.type === 'hide_leave' || m.type === 'hide_start' || m.type === 'hide_cancel') {
+        const reject = reason => send({ type: 'hide_rejected', reason });
+        if (m.type === 'hide_create') {
+          if (this.hideGame && this.hideGame.phase !== 'finished') return reject('已经有一局躲猫猫了，等这局结束再发起');
+          if (this.hideGame) { this.hideClearTimers(); this.hideGame = null; } // 结算期可直接开新局
+          if (me.scene !== 'outdoor') return reject('在室外发起躲猫猫吧');
+          if (me.activity) return reject('先退出活动再发起躲猫猫');
+          this.hideGame = { phase: 'lobby', hostId: me.id, seekerId: me.id, endsAt: null,
+            seekMs: 0, result: null, timers: [],
+            players: new Map([[me.id, { id: me.id, name: me.name, cohort: me.cohort, role: 'seeker' }]]) };
+          const g = this.hideGame;
+          g.timers.push(setTimeout(() => {
+            if (this.hideGame === g && g.phase === 'lobby') { this.hideGame = null;
+              this.hideBroadcast('🫣 躲猫猫等太久没开始，自动取消了'); } }, 180000));
+          this.hideBroadcast('🫣 ' + me.name + ' 发起了躲猫猫！走到他身边点「加入躲猫猫」');
+        } else if (m.type === 'hide_join') {
+          const g = this.hideGame;
+          if (!g || g.phase !== 'lobby') return reject('现在没有能加入的躲猫猫');
+          if (g.players.has(me.id)) return reject('你已经在躲猫猫里了');
+          if (g.players.size >= 12) return reject('这局躲猫猫人满了');
+          if (me.scene !== 'outdoor') return reject('先出去，走到发起人身边再加入');
+          if (me.activity) return reject('先退出活动再加入躲猫猫');
+          const host = this.playerById(g.hostId);
+          if (!host || host.scene !== 'outdoor' ||
+              Math.hypot(me.x - host.x, me.y - host.y) > 300)
+            return reject('要走到发起人身边才能加入');
+          g.players.set(me.id, { id: me.id, name: me.name, cohort: me.cohort, role: 'hider' });
+          this.hideBroadcast('🙋 ' + me.name + ' 加入了躲猫猫（共 ' + g.players.size + ' 人）');
+        } else if (m.type === 'hide_leave') {
+          this.hideLeave(me);
+        } else if (m.type === 'hide_cancel') {
+          if (!this.hideGame || this.hideGame.hostId !== me.id) return reject('只有发起人能取消');
+          this.hideClearTimers(); this.hideGame = null;
+          this.hideBroadcast('🫣 躲猫猫被发起人取消了');
+        } else if (m.type === 'hide_start') {
+          const g = this.hideGame;
+          if (!g || g.phase !== 'lobby') return reject('现在不能开始');
+          if (g.hostId !== me.id) return reject('只有发起人能开始');
+          const hiders = [...g.players.values()].filter(r => r.role === 'hider').length;
+          if (hiders < 1) return reject('至少要有一个人加入才能开始');
+          this.hideClearTimers();
+          g.phase = 'hiding'; g.endsAt = Date.now() + 30000;
+          g.seekMs = Math.min(300, 90 + 45 * hiders) * 1000;
+          g.timers.push(setTimeout(() => {
+            if (this.hideGame !== g || g.phase !== 'hiding') return;
+            g.phase = 'seeking'; g.endsAt = Date.now() + g.seekMs;
+            this.hideBroadcast('👀 躲好了吗？开始找啦！寻找时间 ' + Math.round(g.seekMs / 1000) + ' 秒');
+            g.timers.push(setTimeout(() => {
+              if (this.hideGame === g && g.phase === 'seeking') this.hideEnd('hiders');
+            }, g.seekMs));
+          }, 30000));
+          this.hideBroadcast('🫣 躲猫猫开始！躲的人有 30 秒藏好（可以进建筑躲），找的人闭眼数数');
+        }
       } else if (m.type === 'memoir_created') {
         // 创建回忆录计数：身份以连接为准（名字+届别去重），限速防刷
         const now = Date.now();
@@ -874,7 +1049,7 @@ export class CampusRoom {
     });
     const leave = () => {
       if (me && this.players.get(server) === me) {
-        this.actLeave(me, true); this.freeSeat(me); this.releasePhone(me);
+        this.actLeave(me, true); this.freeSeat(me); this.releasePhone(me); this.hideLeave(me);
         this.players.delete(server);
         this.broadcast({ type: 'player_left', id: me.id, online: this.players.size,
           ...this.peakFields() });

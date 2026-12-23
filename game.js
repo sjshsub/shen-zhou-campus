@@ -149,6 +149,8 @@ let joy = { x: 0, y: 0, active: false };
 })();
 function inputVec() {
   if (photoCompose) return { x: 0, y: 0 }; // 构图瞬间站好别动
+  if (hideState && hideState.phase === 'hiding' && myHideRole() === 'seeker')
+    return { x: 0, y: 0 }; // 躲猫猫：找的人闭眼数数，原地不动
   let x = 0, y = 0;
   if (keys['a'] || keys['arrowleft']) x -= 1;
   if (keys['d'] || keys['arrowright']) x += 1;
@@ -2450,7 +2452,16 @@ function drawMinimap() {
   mm.fill(); mm.stroke();
   mm.fillStyle = '#ffd23f';
   others.forEach(p => { if (p.scene && p.scene !== 'outdoor') return;
+    if (!hideVisible(p)) return; // 躲猫猫进行中对方不在小地图显示
     mm.beginPath(); mm.arc(p.x * sx, p.y * sy, 2.4, 0, 7); mm.fill(); });
+  if (hideState && hideState.phase === 'lobby') { // 发起人位置标记，方便走过去加入
+    const h = hideHostPos();
+    if (h && h.scene === 'outdoor') {
+      mm.fillStyle = '#e040fb'; mm.strokeStyle = '#fff'; mm.lineWidth = 1.4;
+      mm.beginPath(); mm.arc(h.x * sx, h.y * sy, 4 + Math.sin(Date.now() / 220) * 1.2, 0, 7);
+      mm.fill(); mm.stroke();
+    }
+  }
   mm.fillStyle = '#fff'; mm.strokeStyle = '#c0392b'; mm.lineWidth = 2;
   mm.beginPath(); mm.arc(me.x * sx, me.y * sy, 4, 0, 7); mm.fill(); mm.stroke();
 }
@@ -2722,6 +2733,141 @@ window.addEventListener('keydown', e => {
   else if (e.key.toLowerCase() === 'f') send({ type: 'bb_pass' });
 });
 
+
+/* ---------- 躲猫猫小游戏（客户端） ----------
+   一人发起当找的人，靠近发起人加入；开始后双方互相看不到位置
+   （服务端不下发，小地图也没点），同场景靠近320px才现身；
+   躲藏30秒找的人冻结闭眼，寻找时间按人数算，被抓变帮手。 */
+let hideState = null, hidePanelOpen = false, hideBannerSec = -1;
+const hideSeekSide = r => r === 'seeker' || r === 'helper';
+function myHideRole() {
+  if (!hideState || !me.id) return null;
+  const p = hideState.players.find(p => p.id === me.id);
+  return p ? p.role : null;
+}
+function hideActive() {
+  return !!hideState && (hideState.phase === 'hiding' || hideState.phase === 'seeking');
+}
+function hideVisible(o) { // 躲猫猫进行中对方是否现身（渲染/小地图共用）
+  if (!hideActive()) return true;
+  const mine = myHideRole(); if (!mine) return true;
+  const op = hideState.players.find(p => p.id === o.id); if (!op) return true;
+  if (hideSeekSide(mine) && hideSeekSide(op.role)) return true;
+  if (o.scene !== me.scene) return false;
+  if (Date.now() - (o.posAt || 0) > 2500) return false; // 位置太旧不现身（防残影）
+  return Math.hypot(o.x - me.x, o.y - me.y) <= 320;
+}
+function hideHostPos() {
+  if (!hideState) return null;
+  if (hideState.hostId === me.id) return me;
+  return others.get(hideState.hostId) || null;
+}
+function hideNearHost() {
+  const h = hideHostPos();
+  return !!h && me.scene === 'outdoor' && h.scene === 'outdoor' &&
+    Math.hypot(me.x - h.x, me.y - h.y) <= 300;
+}
+function applyHideState(hide, event) {
+  const prevPhase = hideState && hideState.phase;
+  hideState = hide || null;
+  if (event) { toast(event); addSys(event); }
+  if (hideState && hideState.phase === 'finished' && prevPhase !== 'finished')
+    hidePanelOpen = true; // 结算自动弹面板看结果
+  if (!hideState) hidePanelOpen = false;
+  hideBannerSec = -1;
+  renderHidePanel();
+}
+function hideRoleLabel(r) {
+  return r === 'seeker' ? '👀 找的人' : r === 'helper' ? '🤝 帮手' : '🫣 躲的人';
+}
+function renderHidePanel() {
+  const panel = $('hide-panel'), body = $('hide-body'), acts = $('hide-actions');
+  if (!hidePanelOpen || !hideState) { panel.classList.add('hidden'); return; }
+  panel.classList.remove('hidden');
+  const g = hideState, mine = myHideRole(), isHost = g.hostId === me.id;
+  const roster = g.players.map(p =>
+    `<div>${hideRoleLabel(p.role)}　${esc(p.name)}${p.cohort ? '（' + esc(p.cohort) + '届）' : ''}` +
+    `${p.id === me.id ? '（你）' : ''}${p.caughtBy ? ' · 被' + esc(p.caughtBy) + '抓到' : ''}</div>`).join('');
+  let html = '', btns = '';
+  if (g.phase === 'lobby') {
+    html = `<div>发起人当<b>找的人</b>，其他人当<b>躲的人</b>。开始后躲藏 30 秒（可以进建筑躲），` +
+      `寻找时间按躲的人数算；双方互相看不到位置（小地图也没点），靠近了才现身，` +
+      `被碰到就被抓到、变成帮手一起找。</div><div class="hide-roster">${roster}</div>` +
+      (mine ? '' : `<div class="hide-tip">走到发起人身边，点「加入躲猫猫」就能参加。</div>`);
+    if (isHost) btns = `<button type="button" class="primary" data-hide-act="start">开始躲猫猫（${g.players.length}人）</button>` +
+      `<button type="button" class="danger" data-hide-act="cancel">取消</button>`;
+    else if (mine) btns = `<button type="button" data-hide-act="leave">退出</button>`;
+    else btns = `<button type="button" class="primary" data-hide-act="join">🫣 加入躲猫猫</button>`;
+  } else if (g.phase === 'hiding' || g.phase === 'seeking') {
+    html = `<div>${g.phase === 'hiding' ? '🫣 躲藏阶段：躲的人快藏好，找的人闭眼数数！'
+      : '👀 寻找阶段：碰到躲的人就抓到了！'}</div><div class="hide-roster">${roster}</div>`;
+    if (mine) btns = `<button type="button" data-hide-act="leave">退出这局</button>`;
+  } else if (g.phase === 'finished' && g.result) {
+    const r = g.result;
+    html = `<div style="font-size:17px;font-weight:700">${r.winner === 'seekers'
+      ? '🏆 找的人赢啦！躲的人全被抓到了' : '🏆 躲的人赢啦！还有人没被找到'}</div>` +
+      (r.reason ? `<div class="hide-tip">${esc(r.reason)}</div>` : '') +
+      `<div class="hide-roster">${roster}</div>` +
+      (r.survivors.length ? `<div>🌟 没被找到：${r.survivors.map(esc).join('、')}</div>` : '') +
+      `<div class="hide-tip">关掉面板就能再发起一局。</div>`;
+    btns = `<button type="button" class="primary" data-hide-act="close">知道了</button>`;
+  }
+  body.innerHTML = html;
+  acts.innerHTML = btns;
+  acts.querySelectorAll('button').forEach(b => b.onclick = () => {
+    const a = b.dataset.hideAct;
+    if (a === 'close') { hidePanelOpen = false; renderHidePanel(); return; }
+    if (!wsOpen) return toast('还没连上服务器，稍等一下');
+    if (a === 'join' && !hideNearHost()) return toast('要走到发起人身边才能加入');
+    send({ type: 'hide_' + a });
+    if (a === 'leave' || a === 'cancel') { hidePanelOpen = false; renderHidePanel(); }
+  });
+}
+function updateHideUI(now) { // 每帧：按钮文案/靠近加入按钮/顶部横幅倒计时
+  const btn = $('btn-hide'), joinBtn = $('btn-hide-join'), banner = $('hide-banner');
+  if (!entered) { joinBtn.classList.add('hidden'); banner.classList.add('hidden'); return; }
+  const g = hideState, mine = myHideRole();
+  btn.textContent = !g ? '🫣 躲猫猫'
+    : g.phase === 'lobby' ? `🫣 躲猫猫·${g.players.length}人`
+    : g.phase === 'finished' ? '🫣 躲猫猫·结算' : '🫣 躲猫猫中';
+  joinBtn.classList.toggle('hidden',
+    !(g && g.phase === 'lobby' && !mine && hideNearHost()));
+  if (g && (g.phase === 'hiding' || g.phase === 'seeking')) {
+    banner.classList.remove('hidden');
+    const left = Math.max(0, Math.ceil(((g.endsAt || 0) - serverNow()) / 1000));
+    if (left !== hideBannerSec) {
+      hideBannerSec = left;
+      const mm = Math.floor(left / 60), ss = String(left % 60).padStart(2, '0');
+      const remain = g.players.filter(p => p.role === 'hider').length;
+      $('hide-banner-text').textContent = g.phase === 'hiding'
+        ? (mine === 'seeker' ? `🫣 闭眼数数… ${left} 秒后开始找`
+           : mine ? `🫣 快藏好！还剩 ${left} 秒` : `🫣 躲猫猫躲藏中 ${left} 秒`)
+        : `👀 寻找中 ${mm}:${ss} · 还剩 ${remain} 人没被抓到` +
+          (mine === 'hider' ? ' · 别被碰到！' : mine ? ' · 碰到就抓到！' : '');
+      $('hide-quit').classList.toggle('hidden', !mine);
+    }
+  } else banner.classList.add('hidden');
+}
+$('btn-hide').onclick = () => {
+  if (!wsOpen) return toast('还没连上服务器，稍等一下');
+  if (!hideState) { // 发起：自己当找的人
+    if (me.scene !== 'outdoor') return toast('在室外发起躲猫猫吧');
+    if (myActivity()) return toast('先退出活动再发起躲猫猫');
+    hidePanelOpen = true;
+    send({ type: 'hide_create' });
+    return;
+  }
+  hidePanelOpen = !hidePanelOpen;
+  renderHidePanel();
+};
+$('btn-hide-join').onclick = () => {
+  if (!wsOpen) return toast('还没连上服务器，稍等一下');
+  hidePanelOpen = true;
+  send({ type: 'hide_join' });
+};
+$('hide-close').onclick = () => { hidePanelOpen = false; renderHidePanel(); };
+$('hide-quit').onclick = () => { send({ type: 'hide_leave' }); };
+
 /* ---------- 网络 ---------- */
 let ws = null, wsOpen = false, reconnectMs = 1500, connectStartedAt = 0, wakeTimer = null;
 function wsUrl() {
@@ -2784,6 +2930,7 @@ function onMsg(m) {
       applyAnnounce(m.announce || null, false); updateCheckinProgress();
       updateMemoirCount(m.memoirCount);
       activities = m.activities || [];
+      applyHideState(m.hide || null, null);
       phoneBusy = m.phoneBusy || {};
       me.phone = null;
       const wasAuthor = authorUnlocked;
@@ -2815,7 +2962,7 @@ function onMsg(m) {
       toast(m.reason || '进不去'); break;
     case 'player_scene': {
       const o = m.id === me.id ? me : others.get(m.id);
-      if (o) { o.scene = m.scene; o.pose = m.pose; o.seat = m.seat;
+      if (o) { o.scene = m.scene; o.pose = m.pose; o.seat = m.seat; o.posAt = Date.now();
         if (!m.pose) { o.bubble = null; o.talkAt = 0; } // 起身/出门后清掉夜聊气泡
         if (o !== me) { o.x = m.x; o.y = m.y; o.tx = m.x; o.ty = m.y; o.dir = m.dir; o.moving = false; } }
       lastSceneUiAt = 0;
@@ -2843,7 +2990,7 @@ function onMsg(m) {
     case 'positions':
       (m.players || []).forEach(p => {
         const o = others.get(p.id); if (!o) return;
-        o.tx = p.x; o.ty = p.y; o.dir = p.dir; o.moving = p.moving;
+        o.tx = p.x; o.ty = p.y; o.dir = p.dir; o.moving = p.moving; o.posAt = Date.now();
         if (p.scene) o.scene = p.scene;
         o.pose = p.pose || null; o.seat = p.seat || null;
       }); break;
@@ -3005,6 +3152,10 @@ function onMsg(m) {
       toast(m.reason || '加入失败'); break;
     case 'activity_left':
       me.x = m.x; me.y = m.y; lastActUiAt = 0; break;
+    case 'hide_state':
+      applyHideState(m.hide || null, m.event || null); break;
+    case 'hide_rejected':
+      toast(m.reason || '躲猫猫操作失败'); break;
     case 'correction':
       me.x = m.x; me.y = m.y; break;
     case 'join_rejected': // 作者口令不正确等：退回入口重填，不进游戏
@@ -3705,6 +3856,12 @@ function frame(now) {
     $('btn-fruit').classList.toggle('hidden', !nearFruitStall());
     if (!nearFruitStall()) $('fruit-panel').classList.add('hidden');
     updateActivityUI(now);
+    updateHideUI(now);
+    if (wsOpen && hideActive() && myHideRole() && !me.seat &&
+        now - (updateHideUI._hb || 0) > 900) {
+      updateHideUI._hb = now;
+      send({ type: 'pos', x: Math.round(me.x), y: Math.round(me.y), dir: me.dir, moving: me.moving });
+    }
     updateSceneUI(now);
     updateCheckinUI(now);
     updatePhotoSpotUI(now);
@@ -3755,7 +3912,7 @@ function frame(now) {
   ctx.fillRect(0, 0, VW, VH);
   ctx.translate(-cam.x * zoom, -cam.y * zoom); ctx.scale(zoom, zoom);
   if (layout) {
-    const inPlayers = [...others.values()].filter(o => o.scene === me.scene);
+    const inPlayers = [...others.values()].filter(o => o.scene === me.scene && hideVisible(o));
     if (entered) inPlayers.push(me);
     drawInterior(ctx, layout, inPlayers, now);
   } else {
@@ -3766,7 +3923,8 @@ function frame(now) {
     // 深度排序：建筑/大门/设施/树木/人物统一按基底 y 排序——站在楼北边被楼挡住，
     // 站在楼南边在楼前（头顶与立面重叠是透视，脚下影子在墙外），不再穿模；
     // 树同理：人物在树北侧（y 更小）先画、被树冠挡住，南侧后画、在树前
-    const outOthers = [...others.values()].filter(o => !o.scene || o.scene === 'outdoor');
+    const outOthers = [...others.values()]
+      .filter(o => (!o.scene || o.scene === 'outdoor') && hideVisible(o));
     const players = [...outOthers, ...(entered ? [me] : [])];
     const viewW = VW / cam.zoom, viewH = VH / cam.zoom; // 树木视口裁剪（树冠约 ±65 横、向上约 110）
     const visibleTrees = trees.filter(t =>
@@ -3802,6 +3960,16 @@ function frame(now) {
       else drawPlayer(ctx, it.p, it.p === me);
     });
     players.forEach(p => drawSpeechBubble(ctx, p)); // 气泡最上层，不被称号牌/建筑/树挡
+    if (hideState && hideState.phase === 'lobby') { // 发起人头顶标记，方便走过去加入
+      const h = hideHostPos();
+      if (h && h.scene === 'outdoor') {
+        const bob = Math.sin(now / 260) * 4;
+        ctx.strokeStyle = 'rgba(224,64,251,.85)'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.ellipse(h.x, h.y + 4, 30 + Math.sin(now / 220) * 4, 11, 0, 0, 7); ctx.stroke();
+        ctx.font = '30px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('🫣', h.x, h.y - 86 + bob);
+      }
+    }
     // 亮窗重画的前景遮挡盒：人物按身体/名字牌/气泡实际矩形拆（见 playerGlowOccluders），
     // 楼前设施用其实际占地，frontY 为其基底；重画时只挖掉重叠部分，不整窗变黑
     glowOccluders = players.flatMap(p => playerGlowOccluders(ctx, p))
