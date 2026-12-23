@@ -537,8 +537,9 @@ wss.on('connection', ws => {
   ws.on('message', async raw => {
     let m; try { m = JSON.parse(raw); } catch (e) { return; }
     if (m.type === 'join' && !me) {
-      const name = clean(m.name, 12), cohort = clean(m.cohort, 6);
-      if (!name || !/^\d{4}$/.test(cohort)) return send({ type: 'error', reason: '姓名或届别不正确' });
+      const name = clean(m.name, 12);
+      const cohort = name === AUTHOR_NAME ? '' : clean(m.cohort, 6); // 作者测试不用届别
+      if (!name || (name !== AUTHOR_NAME && !/^\d{4}$/.test(cohort))) return send({ type: 'error', reason: '姓名或届别不正确' });
       if (isBannedName(name)) return send({ type: 'error', reason: '这个名字不能用，换个名字吧' });
       // 凭私密凭证恢复身份（防冒充：公开 id 不能当凭证）
       let id = m.secret && bySecret.get(m.secret);
@@ -828,7 +829,8 @@ wss.on('connection', ws => {
         me.author = false;
         broadcast({ type: 'player_author', id: me.id, author: false });
       }
-      if (/^\d{4}$/.test(m.cohort || '')) me.cohort = m.cohort;
+      if (me.name === AUTHOR_NAME) me.cohort = ''; // 作者测试无届别
+      else if (/^\d{4}$/.test(m.cohort || '')) me.cohort = m.cohort;
       me.gender = m.gender === 'female' ? 'female' : 'male';
       if (/^[mf][1-4]$/.test(m.hair || '')) me.hair = m.hair;
       broadcast({ type: 'player_joined', player: pub(me), online: players.size,

@@ -107,6 +107,8 @@ let phoneBusy = {};                          // phoneId -> playerId（电话占�
 const SPEED = 246;
 const AUTHOR_SPEED = 680;      // 作者特权解锁后移动速度（约普通2.8倍）
 let authorUnlocked = false;    // 作者特权（名字「作者测试」+口令，服务端校验后开启）
+const AUTHOR_TEST_NAME = '作者测试'; // 该名字进游戏不用填届别（前后端一致）
+const cohortPart = c => c ? ' · ' + c + '届' : ''; // 无届别时不显示「届」
 function mySpeed() { return authorUnlocked ? AUTHOR_SPEED : SPEED; }
 /* 分步移动：高速时拆成小步做碰撞，防穿墙/穿栅栏 */
 function moveMe(v, dt, hit) {
@@ -346,7 +348,7 @@ function playerGlowOccluders(g, p) {
   const oldFont = g.font;
   const out = [{ x: p.x - 15, y: p.y - 55, w: 30, h: 60, frontY: p.y }]; // 身体（头像约 26×53）
   g.font = 'bold 19px "PingFang SC","Microsoft YaHei",sans-serif';
-  const tw = g.measureText(`${p.name} · ${p.cohort}届`).width + 18;
+  const tw = g.measureText(p.name + cohortPart(p.cohort)).width + 18;
   out.push({ x: p.x - tw / 2 - 2, y: p.y - 88, w: tw + 4, h: 35, frontY: p.y }); // 名字牌
   if (p.title) {
     g.font = 'bold 15px "PingFang SC","Microsoft YaHei",sans-serif';
@@ -1654,7 +1656,7 @@ function drawPlayer(g, p, isMe) {
     g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText(wt, p.x, p.y - 108);
   }
-  const tag = `${p.name} · ${p.cohort}届`;
+  const tag = p.name + cohortPart(p.cohort);
   g.font = 'bold 19px "PingFang SC","Microsoft YaHei",sans-serif';
   const w = g.measureText(tag).width + 18;
   const tagY = lieTagY !== null ? lieTagY.y : p.y - 86;
@@ -2764,7 +2766,7 @@ function send(o) { // 以 socket 实际状态为准，返回是否真的发出�
 }
 function setOnline() {
   $('online').textContent = wsOpen
-    ? `● 当前 ${onlineCount} 人 · 你是 ${me.name}（${me.cohort}届）`
+    ? `● 当前 ${onlineCount} 人 · 你是 ${me.name}${me.cohort ? '（' + me.cohort + '届）' : ''}`
     : '● 未连接，正在重连…';
   $('online').style.color = wsOpen ? '#7ee787' : '#ffb86b';
 }
@@ -3009,7 +3011,7 @@ function esc(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&
 function addChat(m) {
   const d = document.createElement('div');
   if (m.author) d.className = 'author-chat'; // 作者全图聊天红字
-  d.innerHTML = `<span class="who">${esc(m.name)}·${esc(m.cohort)}届</span> ${esc(m.text)}`;
+  d.innerHTML = `<span class="who">${esc(m.name)}${m.cohort ? '·' + esc(m.cohort) + '届' : ''}</span> ${esc(m.text)}`;
   $('chat-list').appendChild(d);
   $('chat-list').scrollTop = $('chat-list').scrollHeight;
 }
@@ -3170,7 +3172,7 @@ function renderWall() {
     }
     const foot = document.createElement('div'); foot.className = 'note-foot';
     const meta = document.createElement('div'); meta.className = 'meta';
-    meta.textContent = `${n.name} · ${n.cohort}届 · ${fmtTime(n.at)}`;
+    meta.textContent = n.name + cohortPart(n.cohort) + ' · ' + fmtTime(n.at);
     foot.appendChild(meta);
     const actions = document.createElement('div'); actions.className = 'note-actions';
     actions.appendChild(likeBtn(n.id, null, n));
@@ -3199,7 +3201,7 @@ function renderWall() {
         const rt = document.createElement('div'); rt.textContent = r.text; rd.appendChild(rt);
         const rf = document.createElement('div'); rf.className = 'reply-foot';
         const rm = document.createElement('div'); rm.className = 'meta';
-        rm.textContent = `${r.name} · ${r.cohort}届 · ${fmtTime(r.at)}` +
+        rm.textContent = r.name + cohortPart(r.cohort) + ' · ' + fmtTime(r.at) +
           (r.pending ? ' · 发送中…' : '');
         rf.appendChild(rm);
         if (!r.pending) {
@@ -3561,12 +3563,16 @@ const isBannedName = n => {
   const s = String(n || '').replace(/[\s\u200b-\u200d\ufeff·.\-_]/g, '');
   return BANNED_NAMES.some(b => s.includes(b));
 };
+function syncCohortRow() { // 起名「作者测试」时整行届别隐藏，不用填
+  $('f-cohort-row').classList.toggle('hidden', $('f-name').value.trim() === AUTHOR_TEST_NAME);
+}
+$('f-name').addEventListener('input', syncCohortRow); syncCohortRow();
 $('btn-enter').onclick = () => {
   const name = $('f-name').value.trim();
-  const cohort = $('f-cohort').value.trim();
+  const cohort = name === AUTHOR_TEST_NAME ? '' : $('f-cohort').value.trim();
   if (!name) return toastEntry('先填一下姓名');
   if (isBannedName(name)) return toastEntry('这个名字不能用，换个名字吧');
-  if (!/^\d{4}$/.test(cohort)) return toastEntry('届别填四位年份，如 2023');
+  if (name !== AUTHOR_TEST_NAME && !/^\d{4}$/.test(cohort)) return toastEntry('届别填四位年份，如 2023');
   const first = !entered;
   me.name = name; me.cohort = cohort; me.gender = gender; me.hair = hair;
   updateAuthorUi();
@@ -4081,7 +4087,7 @@ function renderOnline() {
     const b = document.createElement('button');
     b.className = 'online-item'; b.type = 'button';
     const t = pmThreads.get(p.id);
-    b.innerHTML = '<span>' + esc(p.name) + ' · ' + esc(p.cohort) + '届' +
+    b.innerHTML = '<span>' + esc(p.name + cohortPart(p.cohort)) +
       (p.title ? ' 🏆' : '') + (isMe ? '（我）' : '') +
       (t && t.unread ? '<span class="unread">' + t.unread + '</span>' : '') +
       '</span><span class="where">' + where(p) + (isMe ? '' : ' · 私聊') + '</span>';
@@ -4099,7 +4105,7 @@ function openPm(id, name, cohort) {
   pmPeer = id;
   const t = pmThread(id, name, cohort);
   t.unread = 0; updatePmBadge();
-  $('pm-title').textContent = '💬 ' + t.name + ' · ' + t.cohort + '届（私聊）';
+  $('pm-title').textContent = '💬 ' + t.name + cohortPart(t.cohort) + '（私聊）';
   $('online-panel').classList.add('hidden');
   $('pm-panel').classList.remove('hidden');
   renderPm();
@@ -5476,7 +5482,7 @@ function memoirCollageHtml(d) {
   }).join('');
   return '<div class="memoir-collage tpl-' + d.tpl.id + ' n-' + Math.min(d.photos.length, d.tpl.slots) + '">' +
     '<div class="mc-head">' + d.tpl.icon + ' ' + escHtml(d.tpl.name) +
-    ' <span>CLASS OF ' + escHtml(me.cohort) + '</span></div>' +
+    (me.cohort ? ' <span>CLASS OF ' + escHtml(me.cohort) + '</span>' : '') + '</div>' +
     '<div class="mc-grid">' + items + '</div>' +
     '<p class="mc-cap">“' + escHtml(d.tpl.cap) + '”</p></div>';
 }
@@ -5495,7 +5501,7 @@ function buildMemoir(keepPage) {
       '<p class="mp-sub">深州长江中学 · 像素校园</p>' +
       '<img class="memoir-emblem" src="emblem.jpg" alt="校徽" onerror="this.remove()">' +
       '<h2>' + escHtml(me.name) + ' 的回忆录</h2>' +
-      '<p class="mp-sub">' + escHtml(me.cohort) + '届 · 🏆 ' + escHtml(d.title) + '</p>' +
+      '<p class="mp-sub">' + (me.cohort ? escHtml(me.cohort) + '届 · ' : '') + '🏆 ' + escHtml(d.title) + '</p>' +
       memoirCollageHtml(d) +
       '<div class="memoir-photo-btns"><button id="memoir-photo-btn" type="button">' +
         (d.photos[0].mine ? '📷 再加几张照片' : '📷 上传我的照片（可多选）') + '</button>' +
@@ -5641,7 +5647,7 @@ function paintMemoirCard(d, dateStr, photoImgs) {
   // 多照片拼图（模板）：大小不一的彩色相框贴满，像毕业拼图
   g.font = '900 40px "KaiTi","STKaiti","PingFang SC",serif';
   g.fillStyle = 'hsl(' + d.hue + ',50%,26%)';
-  g.fillText(d.tpl.icon + ' ' + d.tpl.name + ' · CLASS OF ' + me.cohort, 540, 158);
+  g.fillText(d.tpl.icon + ' ' + d.tpl.name + (me.cohort ? ' · CLASS OF ' + me.cohort : ''), 540, 158);
   const frames = ['#fffaf0', '#ffd23f', '#7fd4e8', '#ffb3c8', '#b8e6a0', '#d9c2f0', '#ff9d76', '#fffaf0', '#f6e3b4'];
   const n = Math.max(1, photoImgs.length);
   const cols = n === 1 ? 1 : n <= 4 ? 2 : 3;
@@ -5686,7 +5692,7 @@ function paintMemoirCard(d, dateStr, photoImgs) {
   g.font = '900 76px "KaiTi","STKaiti","PingFang SC",serif';
   g.fillText(me.name + ' 的回忆录', 540, 644);
   g.font = '700 40px "PingFang SC","Microsoft YaHei",sans-serif';
-  g.fillText(me.cohort + '届 · 🏆 ' + d.title, 540, 718);
+  g.fillText((me.cohort ? me.cohort + '届 · ' : '') + '🏆 ' + d.title, 540, 718);
   g.save();
   g.translate(540, 812); g.rotate(-.03);
   g.font = '900 54px "KaiTi","STKaiti","PingFang SC",serif';

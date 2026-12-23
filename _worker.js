@@ -366,8 +366,9 @@ export class CampusRoom {
     server.addEventListener('message', async ev => {
       let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
       if (m.type === 'join' && !me) {
-        const name = clean(m.name, 12), cohort = clean(m.cohort, 6);
-        if (!name || !/^\d{4}$/.test(cohort)) return send({ type: 'error', reason: '姓名或届别不正确' });
+        const name = clean(m.name, 12);
+        const cohort = name === AUTHOR_NAME ? '' : clean(m.cohort, 6); // 作者测试不用届别
+        if (!name || (name !== AUTHOR_NAME && !/^\d{4}$/.test(cohort))) return send({ type: 'error', reason: '姓名或届别不正确' });
         if (isBannedName(name)) return send({ type: 'error', reason: '这个名字不能用，换个名字吧' });
         let id = m.secret && this.bySecret.get(m.secret);
         const secret = id ? m.secret : hex(24);
@@ -642,7 +643,8 @@ export class CampusRoom {
           me.author = false;
           this.broadcast({ type: 'player_author', id: me.id, author: false });
         }
-        if (/^\d{4}$/.test(m.cohort || '')) me.cohort = m.cohort;
+        if (me.name === AUTHOR_NAME) me.cohort = ''; // 作者测试无届别
+        else if (/^\d{4}$/.test(m.cohort || '')) me.cohort = m.cohort;
         me.gender = m.gender === 'female' ? 'female' : 'male';
         if (/^[mf][1-4]$/.test(m.hair || '')) me.hair = m.hair;
         this.broadcast({ type: 'player_joined', player: this.pub(me), online: this.players.size,
