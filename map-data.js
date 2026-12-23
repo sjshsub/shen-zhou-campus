@@ -130,21 +130,20 @@
   var COURTS = { x: px(1760), y: px(300), w: 456, h: 650 };
 
   /* ---------- 互动运动区 ----------
-     乒乓球桌：中部老师宿舍（teacher-mid）北侧空地，12 张浅灰石质球台两排，
-     桌心按 SCALE 拉开（桌体大小不变，桌间距变大）；
+     乒乓球桌：中部老师宿舍（teacher-mid）北侧空地，12 张浅灰石质球台
+     全部竖着放（长边南北向、球网东西向），一排并列，玩家站南北两端；
      桌区与宿舍之间有一条与宿舍等长的绿化带，留两条小路缺口，
      东西两侧也可进出。篮球场按绘制的 3 块划分；羽毛球两块在操场东侧弯道内侧红区
      （足球场东端、篮球场西边、乒乓球台区北边）上下排布，每场独立。 */
   var TT_TABLES = [];
   (function () {
-    var cols = [1528, 1634, 1740, 1846, 1952, 2058].map(px),
-        rows = [824, 858].map(px);
-    rows.forEach(function (cy, r) {
-      cols.forEach(function (cx, c) {
-        TT_TABLES.push({ id: 'tt-' + (r * 6 + c + 1), kind: 'tt',
-          x: cx - 36, y: cy - 15, w: 72, h: 30, cx: cx, cy: cy });
-      });
-    });
+    // 实际坐标：桌心 x2216 起每 70px 一张（桌宽30、桌间留40px通道），
+    // cy=1195，桌体 y1159-1231，南北站位 y1141/1249，不压篮球场与绿化带
+    for (var i = 0; i < 12; i++) {
+      var cx = 2216 + i * 70, cy = 1195;
+      TT_TABLES.push({ id: 'tt-' + (i + 1), kind: 'tt',
+        x: cx - 15, y: cy - 36, w: 30, h: 72, cx: cx, cy: cy });
+    }
   })();
   // 绿化带（灌木绿篱）：与老师宿舍等长对齐，碰撞分段，缺口为小路
   var teacherMid = BUILDINGS.filter(function (b) { return b.id === 'teacher-mid'; })[0];
@@ -186,9 +185,9 @@
     return x >= z.x - 36 && x <= z.x + z.w + 36 &&
            y >= z.y - 36 && y <= z.y + z.h + 36; // bd 羽毛球场（含场边）
   }
-  // 活动站位（加入时服务端落点 / 等待站位）：slot 0 左端、1 右端
+  // 活动站位（加入时服务端落点 / 等待站位）：乒乓球 slot 0 北端、1 南端；羽毛球左/右端
   function zoneSpot(z, slot) {
-    if (z.kind === 'tt') return { x: z.cx + (slot === 0 ? -54 : 54), y: z.cy + 8 };
+    if (z.kind === 'tt') return { x: z.cx, y: z.cy + (slot === 0 ? -54 : 54) };
     if (z.kind === 'bd') return { x: z.cx + (slot === 0 ? -115 : 115), y: z.cy };
     return { x: z.cx + ((slot % 5) - 2) * 56, y: z.cy + (slot < 5 ? -34 : 40) };
   }

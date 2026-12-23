@@ -1432,25 +1432,26 @@ function drawGround(g, cam) {
     g.fillRect(bd.cx - 5, bd.y - 8, 10, 16); g.fillRect(bd.cx - 5, bd.y + bd.h - 8, 10, 16);
     label(g, '羽毛球', bd.cx, bd.y - 26);
   });
-  // 乒乓球桌区：浅色硬化地面 + 12 张浅灰石质球台
-  const ttX0 = Math.min(...M.TT_TABLES.map(t => t.cx)) - 96, ttX1 = Math.max(...M.TT_TABLES.map(t => t.cx)) + 96;
-  const ttY0 = Math.min(...M.TT_TABLES.map(t => t.cy)) - 32, ttY1 = Math.max(...M.TT_TABLES.map(t => t.cy)) + 32;
+  // 乒乓球桌区：浅色硬化地面 + 12 张竖着放的浅灰石质球台（长边南北向）
+  const ttX0 = Math.min(...M.TT_TABLES.map(t => t.cx)) - 48, ttX1 = Math.max(...M.TT_TABLES.map(t => t.cx)) + 48;
+  const ttY0 = Math.min(...M.TT_TABLES.map(t => t.cy)) - 58, ttY1 = Math.max(...M.TT_TABLES.map(t => t.cy)) + 58;
   g.fillStyle = '#d8d2c2'; g.fillRect(ttX0, ttY0, ttX1 - ttX0, ttY1 - ttY0);
   g.strokeStyle = 'rgba(150,142,120,.5)'; g.lineWidth = 2;
   for (let gx = ttX0; gx <= ttX1; gx += 125) { g.beginPath(); g.moveTo(gx, ttY0); g.lineTo(gx, ttY1); g.stroke(); }
   M.TT_TABLES.forEach(t => {
     g.fillStyle = 'rgba(0,0,0,.22)'; g.fillRect(t.x + 4, t.y + 6, t.w, t.h);
-    g.fillStyle = '#9a9a94'; // 石质桌腿
-    g.fillRect(t.x + 8, t.y + t.h - 3, 10, 7); g.fillRect(t.x + t.w - 18, t.y + t.h - 3, 10, 7);
+    g.fillStyle = '#9a9a94'; // 石质桌腿（南北两端）
+    g.fillRect(t.x + 3, t.y + 8, 7, 10); g.fillRect(t.x + t.w - 10, t.y + 8, 7, 10);
+    g.fillRect(t.x + 3, t.y + t.h - 18, 7, 10); g.fillRect(t.x + t.w - 10, t.y + t.h - 18, 7, 10);
     g.fillStyle = '#dcdcd8'; g.fillRect(t.x, t.y, t.w, t.h); // 浅灰石质台面
-    g.fillStyle = '#c9c9c4'; g.fillRect(t.x, t.y + t.h - 6, t.w, 6);
+    g.fillStyle = '#c9c9c4'; g.fillRect(t.x + t.w - 6, t.y, 6, t.h);
     g.strokeStyle = '#ffffff'; g.lineWidth = 2.4;
     g.strokeRect(t.x + 3, t.y + 3, t.w - 6, t.h - 6);
-    g.beginPath(); g.moveTo(t.x + 3, t.cy); g.lineTo(t.x + t.w - 3, t.cy); g.stroke();
+    g.beginPath(); g.moveTo(t.cx, t.y + 3); g.lineTo(t.cx, t.y + t.h - 3); g.stroke(); // 中线南北向
     g.fillStyle = 'rgba(120,120,114,.35)'; // 石纹斑点
-    [[14,8],[30,20],[52,9],[62,21],[22,13]].forEach(p => g.fillRect(t.x + p[0], t.y + p[1], 3, 2));
-    g.fillStyle = '#3c4a42'; g.fillRect(t.cx - 2, t.y - 4, 4, t.h + 8); // 中网
-    g.fillStyle = '#222'; g.fillRect(t.cx - 3, t.y - 6, 6, 5); g.fillRect(t.cx - 3, t.y + t.h + 1, 6, 5);
+    [[8,14],[20,30],[9,52],[21,62],[13,22]].forEach(p => g.fillRect(t.x + p[0], t.y + p[1], 3, 2));
+    g.fillStyle = '#3c4a42'; g.fillRect(t.x - 4, t.cy - 2, t.w + 8, 4); // 中网东西向
+    g.fillStyle = '#222'; g.fillRect(t.x - 6, t.cy - 3, 5, 6); g.fillRect(t.x + t.w + 1, t.cy - 3, 5, 6);
   });
   label(g, '乒乓球桌', ttX0 + 110, ttY0 - 26);
   // 长绿化带：与老师宿舍等长，灌木绿篱 + 两条小路缺口
@@ -1657,12 +1658,16 @@ function drawPlayer(g, p, isMe) {
   if (p.actKind === 'tt' || p.actKind === 'bd') { // 手持球拍，挥拍时前伸
     const side = p.dir === 'left' ? -1 : 1;
     const ext = 13 + (p.swing || 0) * 15;
-    const px = p.x + side * ext, py = p.y - 26 - (p.swing || 0) * 9;
+    let px = p.x + side * ext, py = p.y - 26 - (p.swing || 0) * 9;
+    if (p.actKind === 'tt') { // 竖桌：北端朝南、南端朝北，球拍伸向桌子
+      px = p.x + 14 + (p.swing || 0) * 4;
+      py = p.dir === 'up' ? p.y - 36 - (p.swing || 0) * 10 : p.y - 16 + (p.swing || 0) * 10;
+    }
     g.strokeStyle = '#8a5a3b'; g.lineWidth = 3.4;
-    g.beginPath(); g.moveTo(p.x + side * 10, p.y - 18); g.lineTo(px, py); g.stroke();
+    g.beginPath(); g.moveTo(p.x + (p.actKind === 'tt' ? 10 : side * 10), p.y - 18); g.lineTo(px, py); g.stroke();
     if (p.actKind === 'tt') {
-      g.fillStyle = '#b03030'; g.beginPath(); g.ellipse(px + side * 5, py - 3, 8, 9.5, 0, 0, 7); g.fill();
-      g.fillStyle = '#7a1f1f'; g.beginPath(); g.ellipse(px + side * 5, py - 3, 5, 6.5, 0, 0, 7); g.fill();
+      g.fillStyle = '#b03030'; g.beginPath(); g.ellipse(px + 3, py - 3, 8, 9.5, 0, 0, 7); g.fill();
+      g.fillStyle = '#7a1f1f'; g.beginPath(); g.ellipse(px + 3, py - 3, 5, 6.5, 0, 0, 7); g.fill();
     } else {
       g.strokeStyle = '#d7dde2'; g.lineWidth = 2.6;
       g.beginPath(); g.ellipse(px + side * 9, py - 8, 9, 12, side * .5, 0, 7); g.stroke();
@@ -2441,7 +2446,7 @@ function drawMinimap() {
     mm.fillStyle = b.roof || '#c9bfa5';
     mm.fillRect(b.x * sx, b.y * sy, Math.max(2, b.w * sx), Math.max(2, b.h * sy)); });
   mm.fillStyle = '#dcdcd8'; // 乒乓球桌
-  M.TT_TABLES.forEach(t => mm.fillRect(t.x * sx, t.y * sy, 3, 1.8));
+  M.TT_TABLES.forEach(t => mm.fillRect(t.x * sx, t.y * sy, 1.8, 3));
   mm.fillStyle = '#7fd8a4'; // 羽毛球场 x2（东弯道）
   M.BADMINTON.forEach(bd => mm.fillRect(bd.x * sx, bd.y * sy, Math.max(3, bd.w * sx), Math.max(2, bd.h * sy)));
   mm.strokeStyle = '#22282f'; mm.lineWidth = 1.6; // 铁栅栏双道封闭带
@@ -2512,9 +2517,11 @@ const lerp = (a, b, f) => a + (b - a) * f;
 /* 乒乓球/羽毛球回合动画：一回合多次来回击球，偶尔打丢（飞出/下网），
    丢球后有人走过去捡球再回来继续。返回 {players:{slot:姿态}, ball} */
 function rallyAnim(a, z, t) {
-  const tt = a.kind === 'tt';
+  const tt = a.kind === 'tt'; // 乒乓球桌竖着放：南北两端对打；羽毛球东西两端
   const half = tt ? 54 : 115, hitDur = tt ? .58 : .95;
-  const baseY = z.cy + (tt ? 8 : 0);
+  const baseY = z.cy;
+  const homePos = slot => tt ? { x: z.cx, y: z.cy + (slot === 0 ? -half : half) }
+                             : { x: z.cx + (slot === 0 ? -half : half), y: baseY };
   // 逐回合推进到当前时间（回合时长由 seed 决定，确定性）
   let cycle = 0, guard = 0;
   while (guard++ < 200000) {
@@ -2527,22 +2534,26 @@ function rallyAnim(a, z, t) {
     const cycleDur = rallyDur + (miss ? 2.4 : .7);
     if (t < cycleDur) {
       const startSide = cycle % 2;                     // 发球方交替（slot 0/1）
-      const P = [0, 1].map(slot => ({ x: z.cx + (slot === 0 ? -half : half),
-        y: baseY + Math.sin(t * 2.3 + slot * 2.1) * 3,
-        dir: slot === 0 ? 'right' : 'left', moving: false, swing: 0, bend: 0 }));
+      const P = [0, 1].map(slot => { const home = homePos(slot), sway = Math.sin(t * 2.3 + slot * 2.1) * 3;
+        return { x: home.x + (tt ? sway : 0), y: home.y + (tt ? 0 : sway),
+          dir: tt ? (slot === 0 ? 'down' : 'up') : (slot === 0 ? 'right' : 'left'),
+          moving: false, swing: 0, bend: 0 }; });
       let ball = null;
       if (t < rallyDur) {
         const i = Math.min(hits - 1, Math.floor(t / hitDur)), f = (t - i * hitDur) / hitDur;
         const from = (startSide + i) % 2, to = 1 - from;
         const lastMiss = miss && i === hits - 1;
         P[from].swing = clamp01(1 - f * 3.2);
-        P[from].y = baseY + yOff[i] * .55;
-        P[to].y = baseY + (i + 1 < hits ? yOff[i + 1] : yOff[i]) * .55;
-        const x0 = z.cx + (from === 0 ? -half + 8 : half - 8);
-        let x1 = z.cx + (to === 0 ? -half + 8 : half - 8);
-        if (lastMiss && missFly) x1 = z.cx + (to === 0 ? -half - (tt ? 62 : 70) : half + (tt ? 62 : 70)); // 打飞
-        if (lastMiss && !missFly) x1 = z.cx + (from === 0 ? -14 : 14);            // 下网
-        const bx = lerp(x0, x1, f), by = lerp(z.cy + (i ? yOff[i - 1] : 0), z.cy + yOff[i], f);
+        const latFrom = yOff[i] * .55, latTo = (i + 1 < hits ? yOff[i + 1] : yOff[i]) * .55;
+        if (tt) { P[from].x = z.cx + latFrom; P[to].x = z.cx + latTo; }
+        else { P[from].y = baseY + latFrom; P[to].y = baseY + latTo; }
+        const along0 = from === 0 ? -half + 8 : half - 8;
+        let along1 = to === 0 ? -half + 8 : half - 8;
+        if (lastMiss && missFly) along1 = to === 0 ? -half - (tt ? 62 : 70) : half + (tt ? 62 : 70); // 打飞
+        if (lastMiss && !missFly) along1 = from === 0 ? -14 : 14;            // 下网
+        const along = lerp(along0, along1, f), lateral = lerp(i ? yOff[i - 1] : 0, yOff[i], f);
+        const bx = tt ? z.cx + lateral : z.cx + along;
+        const by = tt ? z.cy + along : z.cy + lateral;
         let bz;
         if (tt) { // 抛物线 + 台面弹跳
           bz = f < .65 ? 26 + 30 * Math.sin(Math.PI * f / .65) - 10 * (f / .65)
@@ -2556,16 +2567,18 @@ function rallyAnim(a, z, t) {
         ball = { x: bx, y: by, z: bz, kind: a.kind };
       } else if (!miss) { // 回合间歇：下一发球方持球小颠
         const srv = (startSide + 1) % 2;
-        ball = { x: P[srv].x + (srv === 0 ? 16 : -16), y: P[srv].y - 4,
+        ball = { x: P[srv].x + (tt ? 12 : srv === 0 ? 16 : -16),
+                 y: P[srv].y + (tt ? (srv === 0 ? 16 : -16) : -4),
                  z: 24 + Math.abs(Math.sin((t - rallyDur) * 9)) * 12, kind: a.kind };
       } else { // 捡球：球落地，相关一方走过去捡回来
         const ft = t - rallyDur;
         const from = (startSide + hits - 1) % 2, to = 1 - from;
         const fetcher = missFly ? to : from;
-        const restX = missFly ? z.cx + (to === 0 ? -half - (tt ? 62 : 70) : half + (tt ? 62 : 70))
-                              : z.cx + (from === 0 ? -16 : 16);
-        const restY = z.cy + yOff[hits - 1] + (tt ? 14 : 26);
-        const home = { x: z.cx + (fetcher === 0 ? -half : half), y: baseY };
+        const restAlong = missFly ? (to === 0 ? -half - (tt ? 62 : 70) : half + (tt ? 62 : 70))
+                                  : (from === 0 ? -16 : 16);
+        const restX = tt ? z.cx + yOff[hits - 1] : z.cx + restAlong;
+        const restY = tt ? z.cy + restAlong : z.cy + yOff[hits - 1] + 26;
+        const home = homePos(fetcher);
         const fp = P[fetcher];
         if (ft < .9) { const f = easeIO(ft / .9);
           fp.x = lerp(home.x, restX, f); fp.y = lerp(home.y, restY, f); fp.moving = true;
@@ -2573,11 +2586,16 @@ function rallyAnim(a, z, t) {
         } else if (ft < 2.15) { const f = easeIO((ft - 1.25) / .9);
           fp.x = lerp(restX, home.x, f); fp.y = lerp(restY, home.y, f); fp.moving = true;
         }
-        if (fp.moving) fp.dir = Math.abs(restX - home.x) > 4
-          ? ((ft < .9 ? restX > home.x : restX < home.x) ? 'right' : 'left') : fp.dir;
+        if (fp.moving) {
+          if (tt) { const go = Math.sign(restY - home.y) || (fetcher === 0 ? -1 : 1);
+            fp.dir = (ft < .9 ? go : -go) > 0 ? 'down' : 'up'; }
+          else fp.dir = Math.abs(restX - home.x) > 4
+            ? ((ft < .9 ? restX > home.x : restX < home.x) ? 'right' : 'left') : fp.dir;
+        }
         const held = ft >= 1.25;
-        ball = { x: held ? fp.x + (fetcher === 0 ? 14 : -14) : restX,
-                 y: held ? fp.y - 6 : restY, z: held ? 22 : 3, kind: a.kind };
+        ball = { x: held ? fp.x + (tt ? 12 : fetcher === 0 ? 14 : -14) : restX,
+                 y: held ? fp.y + (tt ? (fetcher === 0 ? 14 : -14) : -6) : restY,
+                 z: held ? 22 : 3, kind: a.kind };
       }
       return { players: { 0: P[0], 1: P[1] }, ball };
     }
@@ -2644,7 +2662,9 @@ function activityAnim(a) {
   if (a.state !== 'playing' || !a.startedAt) {
     const P = {};
     a.players.forEach(p => { const s = M.zoneSpot(z, p.slot);
-      P[p.slot] = { x: s.x, y: s.y, dir: p.slot === 0 ? 'right' : 'left',
+      P[p.slot] = { x: s.x, y: s.y,
+                    dir: a.kind === 'tt' ? (p.slot === 0 ? 'down' : 'up')
+                                         : (p.slot === 0 ? 'right' : 'left'),
                     moving: false, swing: 0, bend: 0, wait: true }; });
     return { players: P, ball: a.kind === 'tt'
       ? { x: z.cx, y: z.cy, z: 18, kind: 'tt' } : null };

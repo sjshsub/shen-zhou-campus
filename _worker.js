@@ -84,8 +84,8 @@ const hex = n => [...crypto.getRandomValues(new Uint8Array(n))].map(b => b.toStr
 
 /* 互动运动区（与 public/map-data.js 坐标保持一致） */
 const ZONES = [];
-[1195, 1244].forEach((cy, r) => [2216,2369,2523,2677,2830,2984].forEach((cx, c) =>
-  ZONES.push({ id: 'tt-' + (r * 6 + c + 1), kind: 'tt', cx, cy })));
+for (let i = 0; i < 12; i++) // 乒乓球桌竖着放：一排12张，桌心x2216起每70px一张
+  ZONES.push({ id: 'tt-' + (i + 1), kind: 'tt', cx: 2216 + i * 70, cy: 1195 });
 for (let i = 0; i < 3; i++) {
   const y = 435 + i * (650 / 3);
   ZONES.push({ id: 'bb-' + (i + 1), kind: 'bb', x: 2552, y, w: 456, h: 650 / 3,
@@ -98,7 +98,7 @@ const zoneById = id => ZONES.find(z => z.id === id) || null;
 const nearZone = (z, x, y) => z.kind === 'tt' ? Math.hypot(x - z.cx, y - z.cy) <= 135
   : z.kind === 'bd' ? x >= z.x - 36 && x <= z.x + z.w + 36 && y >= z.y - 36 && y <= z.y + z.h + 36
   : x >= z.x - 6 && x <= z.x + z.w + 6 && y >= z.y - 6 && y <= z.y + z.h + 6;
-const zoneSpot = (z, slot) => z.kind === 'tt' ? { x: z.cx + (slot === 0 ? -54 : 54), y: z.cy + 8 }
+const zoneSpot = (z, slot) => z.kind === 'tt' ? { x: z.cx, y: z.cy + (slot === 0 ? -54 : 54) }
   : z.kind === 'bd' ? { x: z.cx + (slot === 0 ? -115 : 115), y: z.cy }
   : { x: z.cx + ((slot % 5) - 2) * 56, y: z.cy + (slot < 5 ? -34 : 40) };
 const ACT_CAP = { tt: 2, bd: 2, bb: 10 };
