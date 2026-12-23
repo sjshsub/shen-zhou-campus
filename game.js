@@ -162,6 +162,18 @@ const trees = [];
     if (inTrack || onRoad || nearStatue || nearGaokao || nearMemorial || inSports || M.hits(x, y, 26)) continue;
     trees.push({ x, y, s: .8 + rnd() * .7 });
   }
+  // 电话墙与教学楼之间的通道不种树（2026-12-23 用户反馈西侧通道卡人）：
+  // 西通道 x145(电话墙东缘)-346(西南教学楼西缘) 原有两棵树 (180,3468)、
+  // (260,3476)，贴墙一侧只剩约 2px 缝，树干藏在树冠下像空气墙；
+  // 东通道 x2870(东南教学楼东缘)-3045(电话墙西缘) 同样有树丛堵口。
+  // 生成后剔除通道内（y3150-3660 覆盖电话墙 y3302-3602 及北口）的树，
+  // 不扰动其余树木的确定性布局；通道净宽西 201px、东 175px 全线畅通。
+  for (let i = trees.length - 1; i >= 0; i--) {
+    const t = trees[i];
+    const inWestCorridor = t.x > 60 && t.x < 370 && t.y > 3150 && t.y < 3660;
+    const inEastCorridor = t.x > 2840 && t.x < 3130 && t.y > 3150 && t.y < 3660;
+    if (inWestCorridor || inEastCorridor) trees.splice(i, 1);
+  }
 })();
 /* 树干碰撞（仅客户端）：树干宽 9*s，取半径 6*s 与人物半径 14 相称，
    只挡树干本身、树冠下可走。生成时已避开建筑/跑道/主路/运动区
