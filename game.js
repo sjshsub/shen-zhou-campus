@@ -5725,9 +5725,9 @@ function paintMemoirCard(d, dateStr, photoImgs) {
   g.font = '32px "PingFang SC","Microsoft YaHei",sans-serif';
   g.fillStyle = 'rgba(60,45,30,.75)';
   g.fillText(dateStr + (memoirCount ? ' · 已有 ' + memoirCount + ' 人创建回忆录' : ''), 540, 1306);
-  g.font = '700 33px "PingFang SC","Microsoft YaHei",sans-serif';
-  g.fillStyle = '#a87b12';
-  g.fillText('谢承1 · 抖音 Xcheng1312', 540, 1360);
+  g.font = '600 23px "PingFang SC","Microsoft YaHei",sans-serif';
+  g.fillStyle = 'rgba(168,123,18,.78)';
+  g.fillText('像素校园作者谢承1 · 抖音 Xcheng1312', 540, 1362);
   const url = out.toDataURL('image/png');
   const img = $('memoir-card-img'), dl = $('memoir-card-dl');
   if (img) img.src = url;
