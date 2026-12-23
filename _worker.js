@@ -60,7 +60,10 @@ const phoneById = id => { for (const w of PHONE_WALLS) {
   const ph = w.phones.find(p => p.id === id); if (ph) return ph; } return null; };
 const nearPhoneWall = (w, x, y) => !!w && x >= w.x - 110 && x <= w.x + w.w + 110 &&
   y >= w.y - 80 && y <= w.y + w.h + 130;
-const ANNOUNCE_DEFAULT_HASH = '5b1a0c5a418db37fa8d7828b80b5a94e60921802a3753b198bd2704fd28cb47d';
+/* 作者特权：只有名字「作者测试」输入作者口令才能解锁，口令只存 SHA-256 hash */
+const AUTHOR_NAME = '作者测试';
+const AUTHOR_CODE_HASH = '5600715f42bf51c40dc330d750cd996f58fead4ddea56466ce7498d17801b3a5';
+const AUTHOR_MAX_SPEED = 900; // 作者解锁后服务端速度上限（客户端680，留余量）
 async function sha256Hex(t) {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t));
   return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -211,10 +214,10 @@ export class CampusRoom {
       this.announce = (await this.ctx.storage.get('announce')) || null;
     return this.announce;
   }
-  async announceCodeOk(code) {
+  async authorCodeOk(code) {
     if (typeof code !== 'string' || !code) return false;
-    const want = this.env && this.env.ANNOUNCE_CODE
-      ? await sha256Hex(this.env.ANNOUNCE_CODE) : ANNOUNCE_DEFAULT_HASH;
+    const want = this.env && this.env.AUTHOR_CODE
+      ? await sha256Hex(this.env.AUTHOR_CODE) : AUTHOR_CODE_HASH;
     return (await sha256Hex(code)) === want;
   }
   broadcast(obj, exceptWs) {
@@ -226,7 +229,7 @@ export class CampusRoom {
              x: Math.round(p.x), y: Math.round(p.y), dir: p.dir, moving: p.moving,
              activity: p.activity || null, scene: p.scene || 'outdoor',
              pose: p.pose || null, seat: p.seat || null, title: p.title || null,
-             phone: p.phone || null };
+             phone: p.phone || null, author: !!p.author };
   }
   actList() {
     return [...this.activities.values()].map(a => ({
@@ -360,7 +363,7 @@ export class CampusRoom {
           x: SPAWN.x + (Math.random() * 60 - 30), y: SPAWN.y,
           dir: 'up', moving: false, activity: null,
           scene: 'outdoor', pose: null, seat: null, returnX: 0, returnY: 0,
-          lastPosAt: Date.now(), lastChatAt: 0, lastNoteAt: 0, lastReplyAt: 0, lastLikeAt: 0, lastEmoteAt: 0, lastPmAt: 0, lastDormTalkAt: 0, dormTalkIdx: 0, lastDeleteAt: 0, lastAdminAt: 0, phone: null, lastGreetAt: 0 };
+          author: false, lastPosAt: Date.now(), lastChatAt: 0, lastNoteAt: 0, lastReplyAt: 0, lastLikeAt: 0, lastEmoteAt: 0, lastPmAt: 0, lastDormTalkAt: 0, dormTalkIdx: 0, lastDeleteAt: 0, lastAdminAt: 0, phone: null, lastGreetAt: 0 };
         this.players.set(server, me); this.bySecret.set(secret, id);
         await this.noteOnlinePeak(); // 破纪录则更新历史最高并落盘
         send({ type: 'welcome', id, secret, online: this.players.size, ...this.peakFields(),
@@ -368,7 +371,7 @@ export class CampusRoom {
           players: [...this.players.values()].map(p => this.pub(p)),
           notes: (await this.loadNotes()).slice(-200), chat: this.chat,
           activities: this.actList(), weather: this.weather,
-          announce: await this.loadAnnounce(), checkins: me.checkins, title: me.title,
+          announce: await this.loadAnnounce(), checkins: me.checkins, title: me.title, author: false,
           phoneBusy: this.phoneBusyObj() });
         this.broadcast({ type: 'player_joined', player: this.pub(me), online: this.players.size,
           ...this.peakFields() }, server);
@@ -564,7 +567,7 @@ export class CampusRoom {
         if (me.scene !== 'outdoor') {
           if (me.seat) return send({ type: 'correction', x: Math.round(me.x), y: Math.round(me.y) });
           const nowI = Date.now(), dtI = Math.max((nowI - me.lastPosAt) / 1000, .05);
-          if (Math.hypot(x - me.x, y - me.y) > 325 * dtI + 40 ||
+          if (Math.hypot(x - me.x, y - me.y) > (me.author ? AUTHOR_MAX_SPEED : 325) * dtI + 40 ||
               interiorHits(me.scene, x, y, 14)) {
             return send({ type: 'correction', x: Math.round(me.x), y: Math.round(me.y) });
           }
@@ -591,7 +594,7 @@ export class CampusRoom {
           }
         }
         const now = Date.now(), dt = Math.max((now - me.lastPosAt) / 1000, .05);
-        if (Math.hypot(x - me.x, y - me.y) > 325 * dt + 40 || fenceHits(x, y, 14) ||
+        if (Math.hypot(x - me.x, y - me.y) > (me.author ? AUTHOR_MAX_SPEED : 325) * dt + 40 || fenceHits(x, y, 14) ||
             x < 70 || x > WORLD.w - 70 || y < 70 || y > WORLD.h - 38) {
           return send({ type: 'correction', x: Math.round(me.x), y: Math.round(me.y) });
         }
@@ -617,6 +620,10 @@ export class CampusRoom {
         const newName = clean(m.name, 12);
         if (newName && isBannedName(newName)) send({ type: 'error', reason: '这个名字不能用，换个名字吧' });
         else me.name = newName || me.name;
+        if (me.author && me.name !== AUTHOR_NAME) { // 改名离开作者身份，特权立即失效
+          me.author = false;
+          this.broadcast({ type: 'player_author', id: me.id, author: false });
+        }
         if (/^\d{4}$/.test(m.cohort || '')) me.cohort = m.cohort;
         me.gender = m.gender === 'female' ? 'female' : 'male';
         if (/^[mf][1-4]$/.test(m.hair || '')) me.hair = m.hair;
@@ -627,7 +634,7 @@ export class CampusRoom {
         const text = clean(m.text, 120);
         if (!text || Date.now() - me.lastChatAt < 600) return;
         me.lastChatAt = Date.now();
-        const msg = { type: 'chat', id: me.id, name: me.name, cohort: me.cohort, text, at: Date.now() };
+        const msg = { type: 'chat', id: me.id, name: me.name, cohort: me.cohort, text, at: Date.now(), author: !!me.author };
         this.chat.push(msg); if (this.chat.length > 50) this.chat.shift();
         this.broadcast(msg);
       } else if (m.type === 'note') {
@@ -696,14 +703,21 @@ export class CampusRoom {
         await this.saveNotes();
         this.broadcast({ type: 'note_liked', noteId, replyId, likes: target.likes,
           likeBy: target.likeBy, by: key, liked });
-      } else if (m.type === 'admin_unlock') {
-        // 管理留言模式：先验作者口令（复用公告口令，同主版本协议）
+      } else if (m.type === 'author_unlock' || m.type === 'admin_unlock') {
+        // 作者特权解锁：名字必须是「作者测试」且口令正确（服务端校验，同主版本协议），
+        // 解锁状态只挂在本次连接上，断线/改名即失效
+        const rejectType = m.type === 'admin_unlock' ? 'admin_rejected' : 'author_rejected';
         if (Date.now() - me.lastAdminAt < 1000)
-          return send({ type: 'admin_rejected', reason: '试太快啦，稍等一下' });
+          return send({ type: rejectType, reason: '试太快啦，稍等一下' });
         me.lastAdminAt = Date.now();
-        if (!(await this.announceCodeOk(m.code)))
-          return send({ type: 'admin_rejected', reason: '口令不正确' });
-        send({ type: 'admin_unlocked' });
+        if (me.name !== AUTHOR_NAME)
+          return send({ type: rejectType, reason: '只有作者本人能解锁' });
+        if (!(await this.authorCodeOk(m.code)))
+          return send({ type: rejectType, reason: '口令不正确' });
+        me.author = true;
+        send({ type: 'author_unlocked' });
+        if (m.type === 'admin_unlock') send({ type: 'admin_unlocked' });
+        this.broadcast({ type: 'player_author', id: me.id, author: true });
       } else if (m.type === 'note_delete') {
         // 删除留言/回复：作者本人（名字+届别）或管理员口令，不限位置；
         // 删留言连带回复一起删（回复内嵌在留言对象里），落盘后广播
@@ -719,7 +733,7 @@ export class CampusRoom {
         const target = replyId ? (note.replies || []).find(r => r.id === replyId) : note;
         if (!target) return reject('这条回复不存在了');
         const isOwn = target.name === me.name && String(target.cohort) === String(me.cohort);
-        const isAdmin = m.code != null && await this.announceCodeOk(m.code);
+        const isAdmin = !!me.author || (me.name === AUTHOR_NAME && m.code != null && await this.authorCodeOk(m.code));
         if (!isOwn && !isAdmin)
           return reject(m.code != null ? '口令不正确' : '只能删除自己的留言');
         me.lastDeleteAt = Date.now();
@@ -780,7 +794,9 @@ export class CampusRoom {
         send({ type: 'pm_sent', toId: toEntry[1].id, text, at });
       } else if (m.type === 'announce_publish' || m.type === 'announce_clear') {
         const reject = reason => send({ type: 'announce_rejected', reason });
-        if (!(await this.announceCodeOk(m.code))) return reject('口令不正确');
+        // 发公告权利只在作者特权（已解锁，或作者测试+口令）
+        if (!me.author && !(me.name === AUTHOR_NAME && await this.authorCodeOk(m.code)))
+          return reject('口令不正确');
         if (m.type === 'announce_clear') {
           this.announce = null;
           await this.ctx.storage.put('announce', null);

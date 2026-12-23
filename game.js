@@ -105,6 +105,20 @@ const others = new Map(); // id -> {.., tx, ty 目标位置用于插值}
 let notes = [], onlineCount = 0, entered = false;
 let phoneBusy = {};                          // phoneId -> playerId（电话占用，全员同步）
 const SPEED = 246;
+const AUTHOR_SPEED = 680;      // 作者特权解锁后移动速度（约普通2.8倍）
+let authorUnlocked = false;    // 作者特权（名字「作者测试」+口令，服务端校验后开启）
+function mySpeed() { return authorUnlocked ? AUTHOR_SPEED : SPEED; }
+/* 分步移动：高速时拆成小步做碰撞，防穿墙/穿栅栏 */
+function moveMe(v, dt, hit) {
+  const dist = Math.hypot(v.x, v.y) * mySpeed() * dt;
+  const steps = Math.max(1, Math.ceil(dist / 8)), sdt = dt / steps;
+  for (let i = 0; i < steps; i++) {
+    const nx = me.x + v.x * mySpeed() * sdt, ny = me.y + v.y * mySpeed() * sdt;
+    if (!hit(nx, me.y)) me.x = nx;
+    if (!hit(me.x, ny)) me.y = ny;
+  }
+  me.walk += dt * (authorUnlocked ? 24 : 11);
+}
 let photoCompose = null; // 拍照打卡自动构图：{spot, captureAt}，期间冻结移动、镜头对准地标 // px/s，地图放大1.45倍后略调快（原205 x1.2），免得走太慢
 
 /* ---------- 输入：键盘 + 摇杆 ---------- */
@@ -1648,7 +1662,8 @@ function drawPlayer(g, p, isMe) {
   g.fillStyle = 'rgba(10,18,30,.32)';
   roundRect(g, tagX - w / 2 + 2, tagY + 3, w, 30, 9); g.fill();
   const tg = g.createLinearGradient(0, tagY, 0, tagY + 30);
-  if (isMe) { tg.addColorStop(0, 'rgba(52,96,146,.95)'); tg.addColorStop(1, 'rgba(32,62,98,.95)'); }
+  if (p.author || (isMe && authorUnlocked)) { tg.addColorStop(0, 'rgba(190,30,30,.96)'); tg.addColorStop(1, 'rgba(130,12,12,.96)'); }
+  else if (isMe) { tg.addColorStop(0, 'rgba(52,96,146,.95)'); tg.addColorStop(1, 'rgba(32,62,98,.95)'); }
   else { tg.addColorStop(0, 'rgba(26,42,66,.88)'); tg.addColorStop(1, 'rgba(12,24,42,.88)'); }
   g.fillStyle = tg; roundRect(g, tagX - w / 2, tagY, w, 30, 9); g.fill();
   g.strokeStyle = isMe ? 'rgba(255,210,63,.65)' : 'rgba(255,255,255,.22)'; g.lineWidth = 1.5;
@@ -1733,12 +1748,13 @@ function drawSpeechBubble(g, p) {
   roundRect(g, bubX - bw / 2 + 2, bubY + 3, bw, bh, 11); g.fill();
   g.fillStyle = 'rgba(255,255,255,.97)';
   roundRect(g, bubX - bw / 2, bubY, bw, bh, 11); g.fill();
-  g.strokeStyle = 'rgba(120,140,165,.4)'; g.lineWidth = 1.5;
+  g.strokeStyle = p.bubbleRed ? 'rgba(212,0,0,.75)' : 'rgba(120,140,165,.4)'; g.lineWidth = p.bubbleRed ? 2.2 : 1.5;
   roundRect(g, bubX - bw / 2 + .8, bubY + .8, bw - 1.6, bh - 1.6, 10); g.stroke();
   g.beginPath();                                            // 气泡小尾巴指向人物
   g.moveTo(bubX - 7, bubY + bh - 1); g.lineTo(bubX + 7, bubY + bh - 1); g.lineTo(bubX, bubY + bh + 9);
   g.closePath(); g.fill();
-  g.fillStyle = '#26303a'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = p.bubbleRed ? '#d40000' : '#26303a'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  if (p.bubbleRed) g.font = 'bold 17px "PingFang SC","Microsoft YaHei",sans-serif';
   shown.forEach((t, i) => g.fillText(t, bubX, bubY + 18 + i * 22));
   g.restore();
 }
@@ -2764,7 +2780,7 @@ function onMsg(m) {
       applyAnnounce(m.announce || null, false); updateCheckinProgress();
       activities = m.activities || [];
       phoneBusy = m.phoneBusy || {};
-      me.phone = null;
+      me.phone = null; me.author = false; authorUnlocked = false; adminMode = false; adminCode = ''; updateAuthorUi();
       applyWeather(m.weather);
       if (m.serverNow) serverOffset = m.serverNow - Date.now();
       $('chat-list').innerHTML = '';
@@ -2807,7 +2823,7 @@ function onMsg(m) {
     case 'dorm_talk': {
       const o = m.id === me.id ? me : others.get(m.id);
       if (o && o.scene === m.scene) { // 只显示同宿舍人的夜聊气泡+动作
-        o.bubble = m.text; o.bubbleAt = Date.now(); o.talkAt = Date.now();
+        o.bubble = m.text; o.bubbleAt = Date.now(); o.talkAt = Date.now(); o.bubbleRed = false;
         o.bubbleDur = [...m.text].length > 14 ? 4600 : 3200; // 长句多停一会儿看得完
       }
       break; }
@@ -2823,7 +2839,7 @@ function onMsg(m) {
     case 'chat': {
       addChat(m);
       const o = m.id === me.id ? me : others.get(m.id);
-      if (o) { o.bubble = m.text; o.bubbleAt = Date.now(); o.bubbleDur = 4200; }
+      if (o) { o.bubble = m.text; o.bubbleAt = Date.now(); o.bubbleDur = 4200; o.bubbleRed = !!m.author; }
       break; }
     case 'note_added':
       notes.push(m.note); renderWall(); toast('留言已贴上墙，所有人都能看到'); break;
@@ -2885,8 +2901,22 @@ function onMsg(m) {
       restorePendingDelete(m.noteId, m.replyId); // 服务端拒绝：恢复乐观移除的留言/回复
       renderWall();
       toast(m.reason || '删除失败'); break; }
+    case 'author_unlocked':
+      authorUnlocked = true; me.author = true; adminMode = true;
+      updateAuthorUi(); renderWall();
+      toast('🔑 作者特权已解锁：加速移动、发公告、删任意留言、红字聊天');
+      break;
+    case 'author_rejected':
+      toast(m.reason || '口令不正确'); break;
+    case 'player_author': {
+      const o = m.id === me.id ? me : others.get(m.id);
+      if (o) o.author = !!m.author;
+      if (m.id === me.id && !m.author && authorUnlocked) {
+        authorUnlocked = false; adminMode = false; adminCode = ''; updateAuthorUi(); renderWall();
+      }
+      break; }
     case 'admin_unlocked':
-      adminMode = true;
+      adminMode = true; authorUnlocked = true; me.author = true; updateAuthorUi();
       $('btn-admin').textContent = '🛠 管理中';
       $('btn-admin').classList.add('on');
       renderWall(); $('wall-panel').classList.remove('hidden');
@@ -2975,6 +3005,7 @@ function onMsg(m) {
 function esc(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function addChat(m) {
   const d = document.createElement('div');
+  if (m.author) d.className = 'author-chat'; // 作者全图聊天红字
   d.innerHTML = `<span class="who">${esc(m.name)}·${esc(m.cohort)}届</span> ${esc(m.text)}`;
   $('chat-list').appendChild(d);
   $('chat-list').scrollTop = $('chat-list').scrollHeight;
@@ -3063,8 +3094,8 @@ function restorePendingDelete(noteId, replyId) {
     notes.splice(Math.min(p.index, notes.length), 0, p.note);
   }
 }
-function deleteBtn(noteId, replyId, item) { // 删除按钮只显示在自己发的留言/回复上
-  if (!isMine(item)) return null;
+function deleteBtn(noteId, replyId, item) { // 自己的留言可删；作者管理模式下任意留言/回复可删
+  if (!isMine(item) && !adminMode) return null;
   const key = deleteKey(noteId, replyId);
   const armed = (armedDeletes.get(key) || 0) > Date.now();
   const b = document.createElement('button');
@@ -3220,7 +3251,7 @@ function renderWall() {
   list.scrollTop = scrollTop;
   $('wall-send').disabled = !near;
   $('wall-img-btn').disabled = !near;
-  $('wall-hint').textContent = adminMode ? '管理模式已开启（删除按钮只显示在自己发的留言/回复上）。'
+  $('wall-hint').textContent = adminMode ? '作者管理模式已开启：所有留言和回复都能删除。'
     : near ? '你就在留言墙边，可以贴留言、回复和点赞，自己的留言可删除。'
     : '走到大门旁的留言墙边，才能贴留言和回复（点赞、删自己的留言不限位置）。';
 }
@@ -3580,12 +3611,9 @@ function frame(now) {
       me.moving = !me.seat && !!(v.x || v.y);
       if (me.moving) {
         me.dir = Math.abs(v.x) > Math.abs(v.y) ? (v.x > 0 ? 'right' : 'left') : (v.y > 0 ? 'down' : 'up');
-        const nx = me.x + v.x * SPEED * dt, ny = me.y + v.y * SPEED * dt;
-        if (!M.interiorHits(me.scene, nx, me.y, 14)) me.x = nx;
-        if (!M.interiorHits(me.scene, me.x, ny, 14)) me.y = ny;
-        me.walk += dt * 11;
+        moveMe(v, dt, (x, y) => M.interiorHits(me.scene, x, y, 14));
       }
-      if (wsOpen && now - lastSent > 200 &&
+      if (wsOpen && now - lastSent > (authorUnlocked ? 100 : 200) &&
           (Math.hypot(me.x - lastSentPos.x, me.y - lastSentPos.y) > 2 || me.moving !== lastSentPos.moving)) {
         send({ type: 'pos', x: Math.round(me.x), y: Math.round(me.y), dir: me.dir, moving: me.moving });
         lastSent = now; lastSentPos = { x: me.x, y: me.y, moving: me.moving };
@@ -3602,12 +3630,9 @@ function frame(now) {
       me.moving = !sh && !!(v.x || v.y); // 投篮瞬间停下出手
       if (me.moving) {
         me.dir = Math.abs(v.x) > Math.abs(v.y) ? (v.x > 0 ? 'right' : 'left') : (v.y > 0 ? 'down' : 'up');
-        const nx = me.x + v.x * SPEED * dt, ny = me.y + v.y * SPEED * dt;
-        if (!outdoorHits(nx, me.y, 14, me.x, me.y)) me.x = nx;
-        if (!outdoorHits(me.x, ny, 14, me.x, me.y)) me.y = ny;
-        me.walk += dt * 11;
+        moveMe(v, dt, (x, y) => outdoorHits(x, y, 14, me.x, me.y));
       }
-      if (wsOpen && now - lastSent > 200 &&
+      if (wsOpen && now - lastSent > (authorUnlocked ? 100 : 200) &&
           (Math.hypot(me.x - lastSentPos.x, me.y - lastSentPos.y) > 2 || me.moving !== lastSentPos.moving)) {
         send({ type: 'pos', x: Math.round(me.x), y: Math.round(me.y), dir: me.dir, moving: me.moving });
         lastSent = now; lastSentPos = { x: me.x, y: me.y, moving: me.moving };
@@ -3624,13 +3649,10 @@ function frame(now) {
       me.moving = !!(v.x || v.y);
       if (me.moving) {
         me.dir = Math.abs(v.x) > Math.abs(v.y) ? (v.x > 0 ? 'right' : 'left') : (v.y > 0 ? 'down' : 'up');
-        const nx = me.x + v.x * SPEED * dt, ny = me.y + v.y * SPEED * dt;
-        if (!outdoorHits(nx, me.y, 14, me.x, me.y)) me.x = nx;
-        if (!outdoorHits(me.x, ny, 14, me.x, me.y)) me.y = ny;
-        me.walk += dt * 11;
+        moveMe(v, dt, (x, y) => outdoorHits(x, y, 14, me.x, me.y));
       }
       // 位置同步约5Hz，仅移动时发（活动中不发，服务端忽略）
-      if (wsOpen && now - lastSent > 200 &&
+      if (wsOpen && now - lastSent > (authorUnlocked ? 100 : 200) &&
           (Math.hypot(me.x - lastSentPos.x, me.y - lastSentPos.y) > 2 || me.moving !== lastSentPos.moving)) {
         send({ type: 'pos', x: Math.round(me.x), y: Math.round(me.y), dir: me.dir, moving: me.moving });
         lastSent = now; lastSentPos = { x: me.x, y: me.y, moving: me.moving };
@@ -3663,7 +3685,7 @@ function frame(now) {
       if (!sh) { o.swing = 0; o.actKind = null; }
       o.actWait = false;
       const dx = o.tx - o.x, dy = o.ty - o.y;
-      o.x += dx * Math.min(1, dt * 10); o.y += dy * Math.min(1, dt * 10);
+      const k = Math.min(1, dt * (o.author ? 16 : 10)); o.x += dx * k; o.y += dy * k;
     }
     if (o.moving) o.walk = (o.walk || 0) + dt * 11;
   });
@@ -4156,35 +4178,36 @@ $('announce-close').onclick = e => {
   if (curAnnounce) announceDismissedAt = curAnnounce.at;
   $('announce-bar').classList.add('hidden');
 };
-/* 发公告/管理留言入口只对作者本人显示，其他玩家界面完全隐藏（服务端口令校验保留） */
+/* 作者特权：只有名字「作者测试」看得到解锁入口，输口令服务端校验后
+   开启加速/发公告/管理删留言/红字聊天；发公告权利已从谢承1转到这里 */
 function updateAuthorUi() {
-  const isAuthor = me.name === '谢承1';
-  $('btn-announce').classList.toggle('hidden', !isAuthor);
-  $('btn-admin').classList.toggle('hidden', !isAuthor);
-  if (!isAuthor) {
+  const isTest = me.name === '作者测试';
+  if (!isTest && authorUnlocked) { // 改名离开作者身份，特权失效
+    authorUnlocked = false; me.author = false;
+  }
+  $('btn-author-unlock').classList.toggle('hidden', !isTest || authorUnlocked);
+  $('btn-announce').classList.toggle('hidden', !authorUnlocked);
+  $('btn-admin').classList.toggle('hidden', !authorUnlocked);
+  $('btn-admin').textContent = adminMode ? '🛠 管理中' : '🛠 管理留言';
+  $('btn-admin').classList.toggle('on', adminMode);
+  $('announce-code').classList.toggle('hidden', authorUnlocked); // 已解锁不用再输口令
+  if (!authorUnlocked) {
     $('announce-panel').classList.add('hidden');
-    if (adminMode) { // 改名离开作者身份时退出管理模式
-      adminMode = false; adminCode = '';
-      $('btn-admin').textContent = '🛠 管理留言';
-      $('btn-admin').classList.remove('on');
-      renderWall();
-    }
+    if (adminMode) { adminMode = false; adminCode = ''; renderWall(); }
   }
 }
-$('btn-announce').onclick = () => $('announce-panel').classList.remove('hidden');
-$('btn-admin').onclick = () => { // 管理留言：输作者口令，服务端校验通过后所有留言出现删除按钮
-  if (adminMode) {
-    adminMode = false; adminCode = '';
-    $('btn-admin').textContent = '🛠 管理留言';
-    $('btn-admin').classList.remove('on');
-    renderWall(); toast('已退出管理模式');
-    return;
-  }
+$('btn-author-unlock').onclick = () => {
   if (!wsOpen) return toast('还没连上服务器，稍等一下');
-  const code = prompt('输入作者口令，进入留言管理模式');
+  const code = prompt('输入作者口令，解锁作者特权');
   if (!code) return;
-  adminCode = code;
-  send({ type: 'admin_unlock', code });
+  send({ type: 'author_unlock', code });
+};
+$('btn-announce').onclick = () => $('announce-panel').classList.remove('hidden');
+$('btn-admin').onclick = () => { // 已解锁作者开关管理模式（删任意留言/回复）
+  adminMode = !adminMode;
+  updateAuthorUi(); renderWall();
+  toast(adminMode ? '已进入管理模式，所有留言和回复都能删除' : '已退出管理模式');
+  if (adminMode) $('wall-panel').classList.remove('hidden');
 };
 $('announce-panel-close').onclick = () => $('announce-panel').classList.add('hidden');
 $('announce-publish').onclick = () => {
