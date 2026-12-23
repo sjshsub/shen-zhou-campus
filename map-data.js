@@ -69,6 +69,10 @@
     building({ id:'wc-east', label:'厕所', cx:2103, cy:2080, w:62, h:440, floors:1, roof:'#8b97a5', facade:'#eef0ea' }),
     // 主楼西南 / 东南教学楼 + 东南角书店
     building({ id:'teach-sw', label:'教学楼', cx:380, cy:2385, w:380, h:190, floors:4, roof:'#b85c43', facade:'#f6ead2' }),
+    // 西南角西墙长条厕所（用户白框位置）：西电话墙（y3302-3602）南边
+    // 贴西墙，实际 x107-174、y3680-4177，与电话墙留78px通道、南端
+    // 距南墙一线留空，男女入口朝东开在校园一侧（见 ENTRANCES）
+    building({ id:'wc-sw', label:'厕所', cx:97, cy:2709, w:62, h:460, floors:1, roof:'#8b97a5', facade:'#eef0ea' }),
     building({ id:'teach-se', label:'教学楼', cx:1830, cy:2385, w:400, h:190, floors:4, roof:'#b85c43', facade:'#f6ead2' }),
     building({ id:'bookstore', label:'书店', cx:2030, cy:2680, w:180, h:160, floors:1, roof:'#c98a2d', facade:'#f3e6cf' }),
     // 主楼（特殊绘制，见 game.js drawMainBuilding）
@@ -498,7 +502,7 @@
     }
     if (b.id.indexOf('wc-') === 0) {
       // 厕所分两个入口：朝校园一侧立面北段男厕、南段女厕，场景互不相通
-      var side = b.id === 'wc-west' ? 'east' : 'west';
+      var side = (b.id === 'wc-west' || b.id === 'wc-sw') ? 'east' : 'west';
       var dx = side === 'east' ? b.x + b.w : b.x;
       ENTRANCES.push({ id:b.id + '-male', building:b.id, label:'男厕所', type:'toilet-m',
         doorX: dx, doorY: Math.round(b.y + b.h * 0.30), side:side, sign:'男' });
