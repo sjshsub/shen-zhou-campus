@@ -493,9 +493,14 @@ function releasePhone(p, silent) {
 const HIDE_JOIN_R = 300, HIDE_REVEAL_R = 340, HIDE_CATCH_R = 75, HIDE_CAP = 12;
 const HIDE_HIDE_MS = 30000;
 const HIDE_RADAR_MS = 10000, HIDE_RADAR_GRID = 240; // 雷达间隔/粗略网格
+const HIDE_HIDER_MAX_SPEED = 390; // 躲藏阶段躲的人客户端295，服务端同步放宽上限
 let hideGame = null; // {phase,hostId,seekerId,endsAt,seekMs,players:Map id->{id,name,cohort,role,caughtBy},result,timers:[]}
 const hideSeekSide = r => r === 'seeker' || r === 'helper';
-function maxSpeedFor(p) { return p.author ? AUTHOR_MAX_SPEED : MAX_SPEED; }
+function maxSpeedFor(p) {
+  if (p.author) return AUTHOR_MAX_SPEED;
+  const r = hideGame && hideGame.phase === 'hiding' ? hideGame.players.get(p.id) : null;
+  return r && r.role === 'hider' ? HIDE_HIDER_MAX_SPEED : MAX_SPEED;
+}
 function hidePub() {
   if (!hideGame) return null;
   return { phase: hideGame.phase, hostId: hideGame.hostId, seekerId: hideGame.seekerId,
@@ -592,10 +597,13 @@ function hideRadarPing(g) { // 雷达扫描：只发给找人方，坐标粗略�
   if (hideGame !== g || g.phase !== 'seeking') return;
   const blips = [...g.players.values()].filter(r => r.role === 'hider')
     .map(r => players.get(r.id)).filter(Boolean).map(p => {
-      const x = p.scene === 'outdoor' ? p.x : (p.returnX || p.x);
-      const y = p.scene === 'outdoor' ? p.y : (p.returnY || p.y);
+      // 室内按所在建筑门口扫（returnX 可能为0/过期，不能只靠它，否则室内扫不到）
+      const ent = p.scene !== 'outdoor' ? M.entranceById(p.scene) : null;
+      const x = ent ? ent.doorX : (p.scene === 'outdoor' ? p.x : (p.returnX || p.x));
+      const y = ent ? ent.doorY : (p.scene === 'outdoor' ? p.y : (p.returnY || p.y));
       return { x: Math.floor(x / HIDE_RADAR_GRID) * HIDE_RADAR_GRID + HIDE_RADAR_GRID / 2,
-               y: Math.floor(y / HIDE_RADAR_GRID) * HIDE_RADAR_GRID + HIDE_RADAR_GRID / 2 };
+               y: Math.floor(y / HIDE_RADAR_GRID) * HIDE_RADAR_GRID + HIDE_RADAR_GRID / 2,
+               indoor: p.scene !== 'outdoor' };
     });
   const msg = JSON.stringify({ type: 'hide_radar', at: Date.now(), blips });
   for (const r of g.players.values()) {
@@ -817,7 +825,7 @@ wss.on('connection', ws => {
       if (isFinite(jx) && isFinite(jy) && jx > 70 && jx < M.WORLD.w - 70 &&
           jy > 70 && jy < M.WORLD.h - 38) {
         const dtJ = Math.max((Date.now() - me.lastPosAt) / 1000, .05);
-        if (Math.hypot(jx - me.x, jy - me.y) <= (me.author ? AUTHOR_MAX_SPEED : MAX_SPEED) * dtJ + 120) {
+        if (Math.hypot(jx - me.x, jy - me.y) <= maxSpeedFor(me) * dtJ + 120) {
           me.x = jx; me.y = jy; me.lastPosAt = Date.now();
         }
       }

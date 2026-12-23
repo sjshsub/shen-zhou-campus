@@ -343,7 +343,12 @@ export class CampusRoom {
     this.broadcast({ type: 'hide_state', hide: this.hidePub(),
       event: event || null, serverNow: Date.now() });
   }
-  maxSpeedFor(p) { return p.author ? AUTHOR_MAX_SPEED : 325; }
+  maxSpeedFor(p) {
+    if (p.author) return AUTHOR_MAX_SPEED;
+    const g = this.hideGame;
+    const r = g && g.phase === 'hiding' ? g.players.get(p.id) : null;
+    return r && r.role === 'hider' ? 390 : 325; // 躲藏阶段躲的人客户端295
+  }
   hideClearTimers() {
     if (this.hideGame) { this.hideGame.timers.forEach(t => clearTimeout(t));
       this.hideGame.timers = []; }
@@ -438,10 +443,13 @@ export class CampusRoom {
     const GRID = 240;
     const blips = [...g.players.values()].filter(r => r.role === 'hider')
       .map(r => this.playerById(r.id)).filter(Boolean).map(p => {
-        const x = p.scene === 'outdoor' ? p.x : (p.returnX || p.x);
-        const y = p.scene === 'outdoor' ? p.y : (p.returnY || p.y);
+        // 室内按所在建筑门口扫（returnX 可能为0/过期，不能只靠它，否则室内扫不到）
+        const ent = p.scene !== 'outdoor' ? entranceById(p.scene) : null;
+        const x = ent ? ent.doorX : (p.scene === 'outdoor' ? p.x : (p.returnX || p.x));
+        const y = ent ? ent.doorY : (p.scene === 'outdoor' ? p.y : (p.returnY || p.y));
         return { x: Math.floor(x / GRID) * GRID + GRID / 2,
-                 y: Math.floor(y / GRID) * GRID + GRID / 2 };
+                 y: Math.floor(y / GRID) * GRID + GRID / 2,
+                 indoor: p.scene !== 'outdoor' };
       });
     const msg = JSON.stringify({ type: 'hide_radar', at: Date.now(), blips });
     const seekSide = r => r === 'seeker' || r === 'helper';
@@ -647,7 +655,7 @@ export class CampusRoom {
         if (isFinite(jx) && isFinite(jy) && !fenceHits(jx, jy, 14) &&
             jx > 70 && jx < WORLD.w - 70 && jy > 70 && jy < WORLD.h - 38) {
           const dtJ = Math.max((Date.now() - me.lastPosAt) / 1000, .05);
-          if (Math.hypot(jx - me.x, jy - me.y) <= (me.author ? AUTHOR_MAX_SPEED : 325) * dtJ + 120) {
+          if (Math.hypot(jx - me.x, jy - me.y) <= this.maxSpeedFor(me) * dtJ + 120) {
             me.x = jx; me.y = jy; me.lastPosAt = Date.now();
           }
         }

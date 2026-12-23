@@ -122,21 +122,27 @@ let notes = [], onlineCount = 0, entered = false;
 let phoneBusy = {};                          // phoneId -> playerId（电话占用，全员同步）
 const SPEED = 246;
 const AUTHOR_SPEED = 680;      // 作者特权解锁后移动速度（约普通2.8倍）
+const HIDE_HIDER_SPEED = 295;  // 躲猫猫躲藏30秒：躲的人稍快一点（约+20%），寻找阶段恢复246
 let authorUnlocked = false;    // 作者特权（名字「作者测试」+口令，服务端校验后开启）
 const AUTHOR_TEST_NAME = '作者测试'; // 该名字进游戏不用填届别，改填作者口令（前后端一致）
 let entryAuthorCode = ''; // 入口填的作者口令（仅内存，join/重连时随名字一起发服务端校验）
 const cohortPart = c => c ? ' · ' + c + '届' : ''; // 无届别时不显示「届」
-function mySpeed() { return authorUnlocked ? AUTHOR_SPEED : SPEED; }
+function mySpeed() {
+  if (authorUnlocked) return AUTHOR_SPEED;
+  return hideState && hideState.phase === 'hiding' && myHideRole() === 'hider'
+    ? HIDE_HIDER_SPEED : SPEED;
+}
 /* 分步移动：高速时拆成小步做碰撞，防穿墙/穿栅栏 */
 function moveMe(v, dt, hit) {
-  const dist = Math.hypot(v.x, v.y) * mySpeed() * dt;
+  const speed = mySpeed();
+  const dist = Math.hypot(v.x, v.y) * speed * dt;
   const steps = Math.max(1, Math.ceil(dist / 8)), sdt = dt / steps;
   for (let i = 0; i < steps; i++) {
-    const nx = me.x + v.x * mySpeed() * sdt, ny = me.y + v.y * mySpeed() * sdt;
+    const nx = me.x + v.x * speed * sdt, ny = me.y + v.y * speed * sdt;
     if (!hit(nx, me.y)) me.x = nx;
     if (!hit(me.x, ny)) me.y = ny;
   }
-  me.walk += dt * (authorUnlocked ? 24 : 11);
+  me.walk += dt * (authorUnlocked ? 24 : speed > SPEED ? 13 : 11);
 }
 let photoCompose = null; // 拍照打卡自动构图：{spot, captureAt}，期间冻结移动、镜头对准地标 // px/s，地图放大1.45倍后略调快（原205 x1.2），免得走太慢
 
@@ -2338,7 +2344,10 @@ function updateSceneUI(now) {
     return;
   }
   enterBtn.classList.add('hidden');
-  $('minimap').classList.add('hidden');
+  // 躲猫猫寻找阶段找人方进室内也留小地图，不然雷达在房子里看不见
+  const radarIndoor = typeof hideState !== 'undefined' && hideState &&
+    hideState.phase === 'seeking' && hideSeekSide(myHideRole());
+  $('minimap').classList.toggle('hidden', !radarIndoor);
   const ent = M.entranceById(me.scene), L = myLayout();
   sceneLabel.textContent = (ent ? ent.label + ' · 室内' : '室内') +
     (isDongzhi() && ent && ent.type === 'canteen' ? ' · 🥟 冬至饺子免费' : '');
@@ -2480,21 +2489,27 @@ function drawMinimap() {
   if (hideState && hideState.phase === 'seeking' && hideSeekSide(myHideRole())) {
     // 小雷达：每10秒扫一次，躲的人大概位置紫色光点闪约3秒（服务端只发给找人方）
     const age = Date.now() - hideRadar.at;
-    if (age >= 0 && age < 3000) {
-      const k = age / 3000, alpha = 1 - k;
+    if (age >= 0 && age < 4000) {
+      const k = age / 4000, alpha = Math.max(.25, 1 - k);
       hideRadar.blips.forEach(b => {
-        mm.fillStyle = `rgba(224,64,251,${0.35 * alpha})`;
-        mm.beginPath(); mm.arc(b.x * sx, b.y * sy, 5 + k * 7, 0, 7); mm.fill();
-        mm.strokeStyle = `rgba(255,255,255,${0.9 * alpha})`; mm.lineWidth = 1.4;
-        mm.beginPath(); mm.arc(b.x * sx, b.y * sy, 3.6 + k * 3, 0, 7); mm.stroke();
+        mm.fillStyle = `rgba(224,64,251,${0.4 * alpha})`;
+        mm.beginPath(); mm.arc(b.x * sx, b.y * sy, 6 + k * 8, 0, 7); mm.fill();
+        mm.strokeStyle = `rgba(255,255,255,${0.95 * alpha})`; mm.lineWidth = 1.6;
+        mm.beginPath(); mm.arc(b.x * sx, b.y * sy, 4.2 + k * 3, 0, 7); mm.stroke();
         mm.fillStyle = `rgba(224,64,251,${alpha})`;
-        mm.beginPath(); mm.arc(b.x * sx, b.y * sy, 3, 0, 7); mm.fill();
+        mm.beginPath(); mm.arc(b.x * sx, b.y * sy, 3.4, 0, 7); mm.fill();
+        if (b.indoor) { // 躲在房子里：门口光点+🏠，一眼看出在室内
+          mm.font = '11px sans-serif'; mm.textAlign = 'center'; mm.textBaseline = 'middle';
+          mm.fillText('🏠', b.x * sx, b.y * sy - 9);
+        }
       });
     }
-    // 自己脚下雷达波纹，提示雷达开着
+    // 自己脚下雷达波纹，提示雷达开着（自己在室内时按所在建筑门口画）
+    const myEnt = me.scene !== 'outdoor' ? M.entranceById(me.scene) : null;
+    const myMmX = myEnt ? myEnt.doorX : me.x, myMmY = myEnt ? myEnt.doorY : me.y;
     const pulse = (Date.now() % 2000) / 2000;
     mm.strokeStyle = `rgba(224,64,251,${0.75 * (1 - pulse)})`; mm.lineWidth = 1.6;
-    mm.beginPath(); mm.arc(me.x * sx, me.y * sy, 5 + pulse * 9, 0, 7); mm.stroke();
+    mm.beginPath(); mm.arc(myMmX * sx, myMmY * sy, 5 + pulse * 9, 0, 7); mm.stroke();
     mm.fillStyle = 'rgba(255,255,255,.92)'; mm.font = 'bold 9px sans-serif';
     mm.textAlign = 'left'; mm.textBaseline = 'middle';
     const nextIn = hideRadar.at ? Math.max(0, Math.ceil((hideRadar.at + 10000 - Date.now()) / 1000)) : 0;
@@ -2508,8 +2523,10 @@ function drawMinimap() {
       mm.fill(); mm.stroke();
     }
   }
+  const selfEnt = me.scene !== 'outdoor' ? M.entranceById(me.scene) : null;
   mm.fillStyle = '#fff'; mm.strokeStyle = '#c0392b'; mm.lineWidth = 2;
-  mm.beginPath(); mm.arc(me.x * sx, me.y * sy, 4, 0, 7); mm.fill(); mm.stroke();
+  mm.beginPath(); mm.arc((selfEnt ? selfEnt.doorX : me.x) * sx,
+    (selfEnt ? selfEnt.doorY : me.y) * sy, 4, 0, 7); mm.fill(); mm.stroke();
 }
 
 /* ---------- 互动运动：乒乓球 / 篮球 / 羽毛球 ----------
@@ -2890,7 +2907,7 @@ function renderHidePanel() {
     `${p.id === me.id ? '（你）' : ''}${p.caughtBy ? ' · 被' + esc(p.caughtBy) + '抓到' : ''}</div>`).join('');
   let html = '', btns = '';
   if (g.phase === 'lobby') {
-    html = `<div>发起人当<b>找的人</b>，其他人当<b>躲的人</b>。开始后躲藏 30 秒（可以进建筑躲），` +
+    html = `<div>发起人当<b>找的人</b>，其他人当<b>躲的人</b>。开始后躲藏 30 秒（躲的人这段时间跑得稍快一点、可以进建筑躲，开始找后恢复正常速度），` +
       `寻找时间按躲的人数算；双方互相看不到位置（小地图也没点），靠近了才现身；` +
       `找的人小地图有小雷达，每10秒扫一次躲的人大概位置（闪一下就没）；` +
       `被碰到就被抓到、变成帮手一起找。</div><div class="hide-roster">${roster}</div>` +
@@ -4023,6 +4040,8 @@ function frame(now) {
     const inPlayers = [...others.values()].filter(o => o.scene === me.scene && hideVisible(o));
     if (entered) inPlayers.push(me);
     drawInterior(ctx, layout, inPlayers, now);
+    if (entered && hideState && hideState.phase === 'seeking' && hideSeekSide(myHideRole()))
+      drawMinimap(); // 室内寻找也画小地图雷达
   } else {
     litGlowQueue = []; // 本帧亮窗收集，夜色罩层之后重画
     drawGround(ctx, cam);
