@@ -737,8 +737,9 @@ function applyGraffitiStroke(wallId, st) { // 收到/画完一笔：存数据 + 
       !$('graffiti-panel').classList.contains('hidden'))
     drawStrokeOn($('graffiti-canvas').getContext('2d'), st);
 }
-/* 校园电话墙：白墙 + 5 台黄色墙式电话机 + 下半部涂鸦区（实物照片：黄机身、
-   黑听筒、按键、小屏幕、线绳，墙上满是铅笔划痕） */
+/* 校园电话墙：白墙 + 只显示一台黄色墙式电话机（「电话×5」牌，靠近面板
+   选 5 台）+ 下半部涂鸦区（实物照片：黄机身、黑听筒、按键、小屏幕、
+   线绳，墙上满是铅笔划痕） */
 function drawPhoneWall(g, w) {
   g.fillStyle = 'rgba(0,0,0,.22)'; g.fillRect(w.x + 6, w.y + 8, w.w, w.h);
   if (!w.vertical) { g.fillStyle = '#ddd3b8'; g.fillRect(w.x - 8, w.y + w.h, w.w + 16, 14); } // 墙前地面
@@ -751,7 +752,8 @@ function drawPhoneWall(g, w) {
   let seed = w.id === 'east' ? 777 : w.id === 'wc' ? 555 : 333;
   const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
   g.strokeStyle = 'rgba(105,105,105,.35)'; g.lineWidth = 1.4;
-  for (let i = 0; i < (w.single ? 10 : 46); i++) {
+  g.save(); g.beginPath(); g.rect(w.x, w.y, w.w, w.h); g.clip(); // 划痕不溢出窄墙
+  for (let i = 0; i < (w.graffiti ? 46 : 10); i++) {
     const sx = w.x + 8 + rnd() * Math.max(4, w.w - 16),
           sy = w.y + (w.vertical ? 8 : 58) + rnd() * Math.max(4, w.h - (w.vertical ? 16 : 66));
     g.beginPath(); g.moveTo(sx, sy);
@@ -759,17 +761,22 @@ function drawPhoneWall(g, w) {
                        sx + (rnd() - .5) * 130, sy + (rnd() - .5) * 34);
     g.stroke();
   }
+  g.restore();
   // 涂鸦区：玩家笔画纹理（厕所旁竖排电话无涂鸦区）
   if (w.graffiti) {
     const gr = w.graffiti;
     g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(gr.x, gr.y, gr.w, gr.h);
-    g.drawImage(graffitiTexture(w.id), gr.x, gr.y, gr.w, gr.h);
+    if (gr.h > gr.w) { // 竖版涂鸦区：纹理旋转90°贴合窄墙，笔画不变形
+      g.save(); g.translate(gr.x + gr.w, gr.y); g.rotate(Math.PI / 2);
+      g.drawImage(graffitiTexture(w.id), 0, 0, gr.h, gr.w); g.restore();
+    } else g.drawImage(graffitiTexture(w.id), gr.x, gr.y, gr.w, gr.h);
     g.strokeStyle = 'rgba(150,145,130,.8)'; g.lineWidth = 2;
     g.strokeRect(gr.x, gr.y, gr.w, gr.h);
     g.fillStyle = 'rgba(90,80,60,.85)';
-    g.font = 'bold 13px "PingFang SC","Microsoft YaHei",sans-serif';
-    g.textAlign = 'right'; g.textBaseline = 'middle';
-    g.fillText('✏️涂鸦墙', gr.x + gr.w - 4, gr.y + 11);
+    g.font = 'bold ' + (gr.h > gr.w ? 11 : 13) + 'px "PingFang SC","Microsoft YaHei",sans-serif';
+    g.textBaseline = 'middle';
+    if (gr.h > gr.w) { g.textAlign = 'center'; g.fillText('✏️涂鸦', gr.x + gr.w / 2, gr.y + 11); }
+    else { g.textAlign = 'right'; g.fillText('✏️涂鸦墙', gr.x + gr.w - 4, gr.y + 11); }
   }
   // 顶部小牌（竖排小电话亭牌子小一号，贴在亭顶）
   const signW = w.vertical ? 64 : 104;
@@ -799,11 +806,11 @@ function drawPhoneWall(g, w) {
     g.fillStyle = 'rgba(46,125,107,.85)'; g.fillRect(w.x - 14, w.y + 10, 14, w.h - 10);
     g.fillStyle = 'rgba(37,104,87,.9)'; g.fillRect(w.x - 14, w.y + 10, 3, w.h - 10);
   }
-  // 黄色墙式电话机（厕所旁 single：地图只画一台，面板里可选 5 台；
+  // 黄色墙式电话机（三处 single：地图只画一台，面板里可选 5 台；
   // 任一台占用时这台显示占用灯）
   (w.single ? [w.phones.find(ph => phoneBusy[ph.id]) || w.phones[0]] : w.phones).forEach(ph => {
     const busy = !!phoneBusy[ph.id];
-    if (w.vertical) { g.save(); g.translate(ph.cx, ph.cy); g.scale(.68, .68); g.translate(-ph.cx, -ph.cy); }
+    if (w.vertical) { const ps = w.w >= 60 ? .95 : .68; g.save(); g.translate(ph.cx, ph.cy); g.scale(ps, ps); g.translate(-ph.cx, -ph.cy); }
     const bx = ph.cx - 17, by = ph.cy - 24;
     g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(bx + 3, by + 4, 34, 46);
     g.fillStyle = '#f5a623'; roundRect(g, bx, by, 34, 46, 7); g.fill();       // 黄机身

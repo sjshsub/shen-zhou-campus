@@ -17,8 +17,8 @@ const FENCE_SEGMENTS = [
   { x: 1710, y: 4258, w: 70, h: 40 }, // 大门右柱
   { x: 1362, y: 4228, w: 44, h: 58 }, // 左侧门内保安岗亭
   { x: 1394, y: 1000, w: 170, h: 48 }, // 操场升旗台台座（map-data TRACK_FLAG 同步，足球场南线与跑道之间）
-  { x: 81, y: 3378, w: 252, h: 148 }, // 西电话墙（贴西墙，map-data PHONE_WALLS 同步）
-  { x: 2857, y: 3378, w: 252, h: 148 }, // 东电话墙（贴东墙）
+  { x: 81, y: 3302, w: 64, h: 300 }, // 西电话墙（贴西墙，map-data PHONE_WALLS 同步）
+  { x: 3045, y: 3302, w: 64, h: 300 }, // 东电话墙（贴东墙）
   { x: 862, y: 1552, w: 38, h: 62 }, // 厕所西侧单台电话（贴厕所西墙，小占地不挡路）
   { x: 1835, y: 3686, w: 430, h: 34 } // 青春纪念墙墙基（map-data MEMORIAL_WALL 同步）
 ];
@@ -43,15 +43,16 @@ const AUTHOR_NPC = { x:1496, y:4038, radius:175,
   replies:['你好呀！欢迎回学校 🏫','嘿嘿，被你发现啦 ⭐','玩得开心！记得去留言墙打卡',
            '抖音 Xcheng1312 等你哦','有啥想加的，去留言墙告诉我','长江中学，崇德笃学！'] };
 /* 校园墙式电话 x3 + 涂鸦墙 x2（与 public/map-data.js PHONE_WALLS 同步快照）：
-   西处贴西墙（左缘 x=81）、东处贴东墙（右缘 x=3109），各 5 台黄色墙式电话；
-   第三处栅栏厕所西侧靠墙单台电话（东缘 x=900 贴厕所西墙，带小遮雨棚，
-   无涂鸦区，小占地不挡路），面板里可选 5 台（同位置） */
+   西处贴西墙（左缘 x=81）、东处贴东墙（右缘 x=3109），保留涂鸦区；
+   三处地图上都只显示一台电话（single，「电话×5」牌），面板里可选
+   5 台（同位置）。第三处栅栏厕所西侧靠墙（东缘 x=900 贴厕所西墙，
+   带小遮雨棚，无涂鸦区，小占地不挡路） */
 const PHONE_WALLS = [
-  { id:'west', label:'西南教学楼电话墙', x:81, y:3378, w:252, h:148, cx:207, cy:3452, graffiti:true,
-    phones:[111,159,207,255,303].map((cx,i)=>({ id:'west-'+(i+1), wall:'west', n:i+1, cx, cy:3420 })) },
-  { id:'east', label:'东南教学楼电话墙', x:2857, y:3378, w:252, h:148, cx:2983, cy:3452, graffiti:true,
-    phones:[2887,2935,2983,3031,3079].map((cx,i)=>({ id:'east-'+(i+1), wall:'east', n:i+1, cx, cy:3420 })) },
-  { id:'wc', label:'厕所旁电话', x:862, y:1552, w:38, h:62, cx:881, cy:1583, graffiti:false,
+  { id:'west', label:'西南教学楼电话墙', x:81, y:3302, w:64, h:300, cx:113, cy:3452, graffiti:true, single:true, vertical:true,
+    phones:[0,1,2,3,4].map(i=>({ id:'west-'+(i+1), wall:'west', n:i+1, cx:113, cy:3354 })) },
+  { id:'east', label:'东南教学楼电话墙', x:3045, y:3302, w:64, h:300, cx:3077, cy:3452, graffiti:true, single:true, vertical:true,
+    phones:[0,1,2,3,4].map(i=>({ id:'east-'+(i+1), wall:'east', n:i+1, cx:3077, cy:3354 })) },
+  { id:'wc', label:'厕所旁电话', x:862, y:1552, w:38, h:62, cx:881, cy:1583, graffiti:false, single:true,
     phones:[0,1,2,3,4].map(i=>({ id:'wc-'+(i+1), wall:'wc', n:i+1, cx:881, cy:1586 })) }
 ];
 const phoneWallById = id => PHONE_WALLS.find(w => w.id === id) || null;

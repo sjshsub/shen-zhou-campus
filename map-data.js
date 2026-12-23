@@ -212,11 +212,12 @@
   /* 校园墙式电话 x3 + 涂鸦墙 x2（用户站位照片）：
      西处贴西墙（西南教学楼西侧，左缘与围墙内缩线 x=81 齐平）、
      东处贴东墙（东南教学楼东侧、书店北边，右缘与东墙内缩线 x=3109 齐平），
-     不悬空；每面白墙一排 5 台黄色墙式电话机，墙下半部是可涂鸦区
-     （graffiti 矩形，笔画坐标归一化 1000x320），玩家站在墙南侧打电话/涂鸦。
-     第三处在栅栏厕所（wc-mid）西侧靠墙：空间窄、整列会挡路，地图上只
-     显示一台电话 + 一层很小的遮雨棚（canopy，single），小占地不挡走廊；
-     靠近出现打电话按钮，面板里仍可选 5 台（wc-1..wc-5 同位置），无涂鸦区。 */
+     不悬空；墙下半部是可涂鸦区（graffiti 矩形，笔画坐标归一化
+     1000x320），玩家站在墙南侧打电话/涂鸦。
+     三处电话地图上都只显示一台黄色电话（single）+「电话×5」牌，
+     靠近出现打电话按钮，面板里可选 5 台（同位置）；东西墙保留涂鸦区。
+     第三处在栅栏厕所（wc-mid）西侧靠墙：空间窄、整列会挡路，只显示
+     一台电话 + 一层很小的遮雨棚（canopy），小占地不挡走廊，无涂鸦区。 */
   function phoneWall(id, label, x, y, opts) {
     opts = opts || {};
     var w = { id:id, label:label, x:x, y:y,
@@ -224,16 +225,21 @@
               vertical:!!opts.vertical, canopy:!!opts.canopy, single:!!opts.single };
     w.cx = x + w.w / 2; w.cy = y + w.h / 2;
     w.graffiti = opts.graffiti === false ? null
+      : w.vertical ? { x:x + 8, y:y + 104, w:w.w - 16, h:w.h - 118 }
       : { x:x + 10, y:y + 80, w:w.w - 20, h:60 };
     for (var i = 0; i < 5; i++)
       w.phones.push({ id:id + '-' + (i + 1), wall:id, n:i + 1,
-                      cx: w.vertical ? w.cx : x + 30 + i * 48,
-                      cy: w.single ? y + 34 : w.vertical ? y + 22 + i * 30 : y + 42 });
+                      cx: (w.single || w.vertical) ? w.cx : x + 30 + i * 48,
+                      cy: w.vertical ? (w.single ? y + (w.h > 100 ? 52 : 34) : y + 22 + i * 30) : y + 42 });
     return w;
   }
   var PHONE_WALLS = [
-    phoneWall('west', '西南教学楼电话墙', 81, 3378),
-    phoneWall('east', '东南教学楼电话墙', 2857, 3378),
+    // 东西两处竖着靠墙：窄竖排（64x300）贴西/东围墙内缩线，只显示一台，
+    // 下半部竖版涂鸦区；中心 y 与原横墙一致（3452）
+    phoneWall('west', '西南教学楼电话墙', 81, 3302,
+              { w:64, h:300, vertical:true, single:true }),
+    phoneWall('east', '东南教学楼电话墙', 3045, 3302,
+              { w:64, h:300, vertical:true, single:true }),
     // 厕所西侧单台：x862-900 贴厕所西墙，y1552-1614 小占地，南北走廊都通
     phoneWall('wc', '厕所旁电话', 862, 1552,
               { w:38, h:62, vertical:true, canopy:true, single:true, graffiti:false })
