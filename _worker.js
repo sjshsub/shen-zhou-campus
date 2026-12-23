@@ -95,7 +95,7 @@ for (let i = 0; i < 3; i++) {
 [610, 880].forEach((cy, i) => // 羽毛球场 x2：东弯道内侧红区
   ZONES.push({ id: 'bd-' + (i + 1), kind: 'bd', cx: 2310, cy, x: 2150, y: cy - 95, w: 320, h: 190 }));
 const zoneById = id => ZONES.find(z => z.id === id) || null;
-const nearZone = (z, x, y) => z.kind === 'tt' ? Math.hypot(x - z.cx, y - z.cy) <= 135
+const nearZone = (z, x, y) => z.kind === 'tt' ? Math.hypot(x - z.cx, y - z.cy) <= 200
   : z.kind === 'bd' ? x >= z.x - 36 && x <= z.x + z.w + 36 && y >= z.y - 36 && y <= z.y + z.h + 36
   : x >= z.x - 6 && x <= z.x + z.w + 6 && y >= z.y - 6 && y <= z.y + z.h + 6;
 const zoneSpot = (z, slot) => z.kind === 'tt' ? { x: z.cx, y: z.cy + (slot === 0 ? -54 : 54) }
@@ -615,6 +615,15 @@ export class CampusRoom {
         if (this.hideGame && this.hideGame.players.has(me.id)) return reject('先退出躲猫猫再参加活动');
         if (me.activity === z.id) return reject('你已经在这里了');
         if (me.activity) return reject('你已经在参加一个活动了，先退出再来');
+        // 点击时坐标：位置同步约5Hz，服务端记录可能滞后一步；坐标合理（速度范围内）就先采纳再判定
+        const jx = Number(m.x), jy = Number(m.y);
+        if (isFinite(jx) && isFinite(jy) && !fenceHits(jx, jy, 14) &&
+            jx > 70 && jx < WORLD.w - 70 && jy > 70 && jy < WORLD.h - 38) {
+          const dtJ = Math.max((Date.now() - me.lastPosAt) / 1000, .05);
+          if (Math.hypot(jx - me.x, jy - me.y) <= (me.author ? AUTHOR_MAX_SPEED : 325) * dtJ + 120) {
+            me.x = jx; me.y = jy; me.lastPosAt = Date.now();
+          }
+        }
         if (!nearZone(z, me.x, me.y)) return reject('要走近一点才能加入');
         let a = this.activities.get(z.id);
         if (!a) { a = { zone: z.id, kind: z.kind, state: 'waiting', startedAt: null, seed: 0, members: new Map(),

@@ -2698,14 +2698,16 @@ function drawBall(g, b) {
 /* 活动按钮：靠近活动区出现，文案随人数变化；活动中显示退出+等待提示 */
 let currentZone = null, lastActUiAt = 0;
 function zoneNearMe() {
-  for (const z of M.BASKETBALL) if (M.nearZone(z, me.x, me.y)) return z;
-  for (const z of M.BADMINTON) if (M.nearZone(z, me.x, me.y)) return z;
+  // 乒乓球桌优先：东侧几张与篮球场/羽毛球场边缘范围重叠，站在桌边应先给打乒乓球
   let best = null, bd = 1e9;
   for (const t of M.TT_TABLES) {
     const d = Math.hypot(me.x - t.cx, me.y - t.cy);
-    if (d <= 135 && d < bd) { bd = d; best = t; }
+    if (M.nearZone(t, me.x, me.y) && d < bd) { bd = d; best = t; }
   }
-  return best;
+  if (best) return best;
+  for (const z of M.BASKETBALL) if (M.nearZone(z, me.x, me.y)) return z;
+  for (const z of M.BADMINTON) if (M.nearZone(z, me.x, me.y)) return z;
+  return null;
 }
 function updateActivityUI(now) {
   if (now - lastActUiAt < 120) return;
@@ -2757,11 +2759,12 @@ function leaveActivity() {
   lastActUiAt = 0;
 }
 $('btn-activity').onclick = () => {
-  if (!currentZone) return;
+  const zone = zoneNearMe() || currentZone; // 点击瞬间重算，取离自己最近的那张桌
+  if (!zone) return;
   if (!wsOpen) return toast('还没连上服务器，稍等一下');
-  const a = actOf(currentZone.id), cap = currentZone.kind === 'bb' ? 10 : 2;
-  if (a && a.players.length >= cap) return toast(ACT_FULL_MSG[currentZone.kind]);
-  send({ type: 'activity_join', zone: currentZone.id });
+  const a = actOf(zone.id), cap = zone.kind === 'bb' ? 10 : 2;
+  if (a && a.players.length >= cap) return toast(ACT_FULL_MSG[zone.kind]);
+  send({ type: 'activity_join', zone: zone.id, x: Math.round(me.x), y: Math.round(me.y) });
 };
 $('btn-activity-leave').onclick = leaveActivity;
 $('btn-bb-shoot').onclick = () => send({ type: 'bb_shoot' });

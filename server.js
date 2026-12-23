@@ -784,7 +784,16 @@ wss.on('connection', ws => {
       if (hideGame && hideGame.players.has(me.id)) return reject('先退出躲猫猫再参加活动');
       if (me.activity === z.id) return reject('你已经在这里了');
       if (me.activity) return reject('你已经在参加一个活动了，先退出再来');
-      // 距离校验用服务端记录的位置，防冒充/远程加入
+      // 点击时坐标：位置同步约5Hz，服务端记录可能滞后一步；坐标合理（速度范围内）就先采纳再判定，
+      // 仍防远程加入（瞬移过来的坐标会被速度校验挡下）
+      const jx = Number(m.x), jy = Number(m.y);
+      if (isFinite(jx) && isFinite(jy) && jx > 70 && jx < M.WORLD.w - 70 &&
+          jy > 70 && jy < M.WORLD.h - 38) {
+        const dtJ = Math.max((Date.now() - me.lastPosAt) / 1000, .05);
+        if (Math.hypot(jx - me.x, jy - me.y) <= (me.author ? AUTHOR_MAX_SPEED : MAX_SPEED) * dtJ + 120) {
+          me.x = jx; me.y = jy; me.lastPosAt = Date.now();
+        }
+      }
       if (!M.nearZone(z, me.x, me.y)) return reject('要走近一点才能加入');
       let a = activities.get(z.id);
       if (!a) {

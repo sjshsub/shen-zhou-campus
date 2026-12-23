@@ -179,7 +179,7 @@
   // 玩家是否在某活动区的可加入范围内（服务端校验与前端按钮共用）
   function nearZone(z, x, y) {
     if (!z) return false;
-    if (z.kind === 'tt') return Math.hypot(x - z.cx, y - z.cy) <= 135;
+    if (z.kind === 'tt') return Math.hypot(x - z.cx, y - z.cy) <= 200; // 竖桌：南北两端及绿化带南侧都算靠近
     if (z.kind === 'bb') return x >= z.x - 6 && x <= z.x + z.w + 6 &&
                                 y >= z.y - 6 && y <= z.y + z.h + 6;
     return x >= z.x - 36 && x <= z.x + z.w + 36 &&
