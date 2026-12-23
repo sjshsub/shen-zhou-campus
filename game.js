@@ -216,6 +216,11 @@ const trees = [];
     // 原有一棵树 (217,4010) 正挡女厕门 (174,4028)，剔除门前 x<320 一带，
     // 门口净宽约146px；厕所以东其余树木保留
     else if (t.x > 60 && t.x < 320 && t.y > 3620 && t.y < 4250) trees.splice(i, 1);
+    // 主楼前广场整片不留绿色植物（2026-12-23 用户截图：主楼南侧至
+    // 红字石墙/升旗台/青春纪念墙一带树木全去掉）：主楼实际
+    // x1109-2081、y2988-3247，广场向东到纪念墙 x2265、向南到
+    // 纪念墙红毯南端，树影与树干碰撞一并消失；东南教学楼一带保留
+    else if (t.x > 1000 && t.x < 2400 && t.y > 2900 && t.y < 3920) trees.splice(i, 1);
   }
 })();
 /* 树干碰撞（仅客户端）：树干宽 9*s，取半径 6*s 与人物半径 14 相称，
@@ -612,7 +617,7 @@ function drawMain(g, b) {
   g.fillRect(dx - 52, b.y + b.h - 65, 9, 55); g.fillRect(dx + 43, b.y + b.h - 65, 9, 55);
   g.fillStyle = '#d8d2c2'; g.fillRect(dx - 64, b.y + b.h - 10, 128, 10);
   g.fillStyle = '#c4bca6'; g.fillRect(dx - 52, b.y + b.h - 18, 104, 9);
-  // 楼前宣传栏（栏内纸面+标题条）+ 绿篱（分层灌木+花点）
+  // 楼前宣传栏（栏内纸面+标题条）；楼前绿篱已按用户要求去掉
   for (let i = 0; i < 6; i++) {
     const px = b.x + 40 + i * (b.w - 80) / 5;
     g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(px - 50, b.y + b.h + 13, 104, 34);
@@ -622,13 +627,6 @@ function drawMain(g, b) {
     g.fillStyle = 'rgba(90,100,110,.55)';
     for (let ln = 0; ln < 3; ln++) g.fillRect(px - 42, b.y + b.h + 22 + ln * 7, 84 - ln * 16, 3);
     g.fillStyle = '#5a6570'; g.fillRect(px - 46, b.y + b.h + 42, 6, 8); g.fillRect(px + 40, b.y + b.h + 42, 6, 8);
-  }
-  for (let hx = b.x + 14; hx < b.x + b.w - 6; hx += 30) {
-    const off = ((hx * 37) % 9) - 4;
-    g.fillStyle = '#2a5e2e'; g.beginPath(); g.arc(hx, b.y + b.h + 56 + off, 15, 0, 7); g.fill();
-    g.fillStyle = '#3d8543'; g.beginPath(); g.arc(hx - 5, b.y + b.h + 50 + off, 9.5, 0, 7); g.fill();
-    g.fillStyle = '#57a04e'; g.beginPath(); g.arc(hx + 3, b.y + b.h + 48 + off, 5.5, 0, 7); g.fill();
-    if (hx % 90 < 30) { g.fillStyle = '#e88ca0'; g.beginPath(); g.arc(hx + 6, b.y + b.h + 52 + off, 2.6, 0, 7); g.fill(); }
   }
 }
 
@@ -653,11 +651,6 @@ function drawStone(g, b) {
   g.fillStyle = '#c0271b';
   g.fillText('崇 德 笃 学', b.x + b.w * .42, b.y + 24);
   g.fillText('追 求 卓 越', b.x + b.w * .60, b.y + 58);
-  for (let hx = b.x + 16; hx < b.x + b.w - 8; hx += 34) {                 // 石前花丛
-    g.fillStyle = '#3d8543'; g.beginPath(); g.arc(hx, b.y + b.h + 16, 10, 0, 7); g.fill();
-    g.fillStyle = ['#e88ca0', '#f2c14e', '#e0342c'][(hx / 34 | 0) % 3];
-    g.beginPath(); g.arc(hx - 4, b.y + b.h + 12, 3, 0, 7); g.arc(hx + 5, b.y + b.h + 18, 2.6, 0, 7); g.fill();
-  }
 }
 
 function drawFlagStage(g, b) {
@@ -2797,7 +2790,7 @@ function myHideRole() {
 function hideActive() {
   return !!hideState && (hideState.phase === 'hiding' || hideState.phase === 'seeking');
 }
-function hideParticipating() { // 已加入（含大厅等待）且未结算：只留进出建筑+躲猫猫相关按钮
+function hideParticipating() { // 已加入（含大厅等待）且未结算：只留进出建筑+躲猫猫相关+聊天/动作按钮
   return entered && !!myHideRole() && hideState.phase !== 'finished';
 }
 function syncHidePlayingUI() {
@@ -2806,14 +2799,15 @@ function syncHidePlayingUI() {
   if (on === hideUiSuppressed) return;
   hideUiSuppressed = on;
   if (!on) return; // 退出/结算/取消后 CSS 类移除，各按钮按原逻辑自动恢复
-  // 正在开着的其它面板一并关掉，免得挡画面或结算后自己弹回来
-  ['entry', 'chat', 'online-panel', 'pm-panel', 'announce-panel', 'memoir-panel',
+  // 正在开着的其它面板一并关掉，免得挡画面或结算后自己弹回来（聊天面板保留，可继续聊）
+  ['entry', 'online-panel', 'pm-panel', 'announce-panel', 'memoir-panel',
    'photo-modal', 'gaokao-panel', 'fruit-panel', 'wall-panel', 'img-lightbox']
     .forEach(id => { const el = $(id); if (el) el.classList.add('hidden'); });
   photoCompose = null; // 取消待拍的打卡拍照构图
   closeClinicTalk();
   if (myPhone) hangupPhone(true);
-  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  const ae = document.activeElement;
+  if (ae && ae.id !== 'chat-input' && ae.blur) ae.blur(); // 正在打字聊天就不收键盘
 }
 function hideVisible(o) { // 躲猫猫进行中对方是否现身（渲染/小地图共用）
   if (!hideActive()) return true;

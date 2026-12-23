@@ -49,12 +49,13 @@ input{font-family:inherit}
   border-radius:12px;color:#fff;background:rgba(70,80,92,.95)}
 #hide-actions button.primary{background:linear-gradient(180deg,#8e44ad,#6c3483)}
 #hide-actions button.danger{background:rgba(192,57,43,.94)}
-/* 参加躲猫猫期间：打卡/拍照等其它按钮先隐藏，只留进出建筑+躲猫猫相关
+/* 参加躲猫猫期间：打卡/拍照等其它按钮先隐藏，只留进出建筑+躲猫猫相关，
+   另保留聊天按钮（btn-chat）和动作按钮（emote-bar）
    （btn-hide/btn-hide-join/hide-banner/hide-panel、btn-enter/exit-building 不在此列） */
 body.hide-playing #topbtns,body.hide-playing #btn-online,body.hide-playing #btn-photo,
 body.hide-playing #btn-memoir,body.hide-playing #btn-bell,body.hide-playing #btn-author-unlock,
-body.hide-playing #btn-announce,body.hide-playing #btn-admin,body.hide-playing #emote-bar,
-body.hide-playing #btn-chat,body.hide-playing #announce-bar,
+body.hide-playing #btn-announce,body.hide-playing #btn-admin,
+body.hide-playing #announce-bar,
 body.hide-playing #checkin-progress,body.hide-playing #photo-progress,
 body.hide-playing #btn-checkin,body.hide-playing #btn-photo-spot,body.hide-playing #btn-phone,
 body.hide-playing #btn-note,body.hide-playing #btn-greet,body.hide-playing #btn-gaokao,
