@@ -2808,7 +2808,13 @@ function hideNearHost() {
 function applyHideState(hide, event) {
   const prevPhase = hideState && hideState.phase;
   hideState = hide || null;
-  if (event) { toast(event); addSys(event); }
+  const seekerStarts = prevPhase === 'hiding' && hideState &&
+    hideState.phase === 'seeking' && myHideRole() === 'seeker';
+  if (seekerStarts) {
+    hidePanelOpen = false; // 数满30秒：关掉找的人的弹窗，别挡着找人
+    toast('👀 数完啦，可以开始找了！');
+    addSys('👀 数完啦，可以开始找了！');
+  } else if (event) { toast(event); addSys(event); }
   if (hideState && hideState.phase === 'finished' && prevPhase !== 'finished') {
     hidePanelOpen = true; // 结算自动弹面板看结果，5秒后自动关
     clearTimeout(hideFinishTimer);
@@ -2887,8 +2893,9 @@ function updateHideUI(now) { // 每帧：按钮文案/靠近加入按钮/顶部�
       $('hide-banner-text').textContent = g.phase === 'hiding'
         ? (mine === 'seeker' ? `🫣 闭眼数数… ${left} 秒后开始找`
            : mine ? `🫣 快藏好！还剩 ${left} 秒` : `🫣 躲猫猫躲藏中 ${left} 秒`)
-        : `👀 寻找中 ${mm}:${ss} · 还剩 ${remain} 人没被抓到` +
-          (mine === 'hider' ? ' · 别被碰到！' : mine ? ' · 碰到就抓到！' : '');
+        : (mine === 'seeker' ? `👀 可以开始找了！寻找中 ${mm}:${ss} · 还剩 ${remain} 人没被抓到`
+           : `👀 寻找中 ${mm}:${ss} · 还剩 ${remain} 人没被抓到` +
+             (mine === 'hider' ? ' · 别被碰到！' : mine ? ' · 碰到就抓到！' : ''));
       $('hide-quit').classList.toggle('hidden', !mine);
     }
   } else banner.classList.add('hidden');
