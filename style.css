@@ -626,3 +626,67 @@ input{font-family:inherit}
   padding:7px 13px;border-radius:999px;cursor:pointer}
 .mq-photo-btns button.mq-photo-del{background:rgba(255,255,255,.9);color:#7a3b22;border:2px solid #e3b7c8}
 .mq-photo-tip{font-size:12px;opacity:.72;margin:7px 0 0;line-height:1.5}
+/* 回忆录模板：多照片拼图 / 宿舍 / 朋友们 */
+.mq-tpls{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.mq-tpl{background:rgba(255,255,255,.78);color:#4a2c3a;border:2px solid transparent;border-radius:14px;
+  padding:10px 12px;text-align:left;cursor:pointer}
+.mq-tpl b{display:block;font-size:14.5px;margin-bottom:3px}
+.mq-tpl span{font-size:12px;opacity:.75;line-height:1.45;display:block}
+.mq-tpl.on{background:#e8437a;color:#fff;border-color:#fff;box-shadow:0 4px 14px rgba(232,67,122,.45)}
+#mq-friends{width:100%;box-sizing:border-box;border:2px solid rgba(255,255,255,.9);border-radius:12px;
+  padding:10px 12px;font-size:14.5px;background:rgba(255,255,255,.85);color:#4a2c3a}
+.mq-thumbs{display:flex;flex-wrap:wrap;gap:6px;max-width:150px}
+.mq-thumb{position:relative;width:44px;height:36px}
+.mq-thumb img{width:100%;height:100%;object-fit:cover;border-radius:6px;display:block;
+  box-shadow:0 3px 8px rgba(60,35,10,.25);background:#dcebf5}
+.mq-thumb img.pixel{image-rendering:pixelated}
+.mq-thumb-del{position:absolute;top:-7px;right:-7px;width:18px;height:18px;border-radius:50%;
+  background:#c0392b;color:#fff;border:2px solid #fff;font-size:12px;line-height:1;cursor:pointer;padding:0}
+.memoir-collage{border-radius:16px;padding:12px 10px 8px;margin:10px auto 8px;max-width:340px;
+  background:linear-gradient(170deg,rgba(70,130,190,.85),rgba(150,200,235,.75));
+  box-shadow:0 12px 28px rgba(30,50,80,.35)}
+.mc-head{color:#fff;font-weight:900;letter-spacing:2px;font-size:15px;margin-bottom:9px;
+  text-shadow:0 2px 6px rgba(0,0,0,.35)}
+.mc-head span{font-size:11px;letter-spacing:3px;opacity:.9}
+.mc-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+.mc-item{background:var(--frame,#fffaf0);border-radius:5px;padding:5px 5px 2px;margin:0;
+  box-shadow:0 5px 12px rgba(30,40,60,.35);position:relative}
+.mc-item::before{content:"";position:absolute;top:-6px;left:50%;transform:translateX(-50%) rotate(-4deg);
+  width:34px;height:11px;background:rgba(255,244,200,.75);border-radius:2px;z-index:1}
+.mc-item img{width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:3px;display:block;background:#dcebf5}
+.mc-item img.pixel{image-rendering:pixelated}
+.mc-item figcaption{font-family:"KaiTi","STKaiti",serif;font-size:11.5px;font-weight:700;
+  color:#5a3a22;text-align:center;padding:3px 0 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mc-item.mc-big{grid-column:span 2;grid-row:span 2}
+.mc-item.mc-big img{aspect-ratio:1/1.06}
+.memoir-collage.n-1 .mc-grid{grid-template-columns:1fr}
+.memoir-collage.n-2 .mc-grid,.memoir-collage.n-4 .mc-grid{grid-template-columns:1fr 1fr}
+.memoir-collage.n-2 .mc-big,.memoir-collage.n-4 .mc-big{grid-column:auto;grid-row:auto}
+.mc-cap{font-family:"KaiTi","STKaiti",serif;color:#fff;font-size:14.5px;font-weight:700;
+  margin:10px 4px 4px;text-shadow:0 2px 6px rgba(0,0,0,.4);line-height:1.55}
+/* 宿舍模板：上下铺/夜话/毕业季 */
+.memoir-collage.tpl-dorm-night{background:linear-gradient(170deg,#1d2a52,#3a4a86)}
+.memoir-collage.tpl-dorm-night .mc-item{border-radius:9px 9px 5px 5px}
+.memoir-collage.tpl-dorm-home{background:linear-gradient(170deg,#f2b880,#f7d9ae)}
+.memoir-collage.tpl-dorm-home .mc-head,.memoir-collage.tpl-dorm-home .mc-cap{color:#7a3b22;text-shadow:none}
+.memoir-collage.tpl-dorm-grad{background:linear-gradient(170deg,#5aa7d6,#bfe3f5)}
+.memoir-collage.tpl-dorm-night .mc-grid,.memoir-collage.tpl-dorm-home .mc-grid,
+.memoir-collage.tpl-dorm-grad .mc-grid{grid-template-columns:1fr 1fr}
+.memoir-collage.tpl-dorm-night .mc-big,.memoir-collage.tpl-dorm-home .mc-big,
+.memoir-collage.tpl-dorm-grad .mc-big{grid-column:auto;grid-row:auto}
+.memoir-collage.tpl-dorm-night .mc-item img,.memoir-collage.tpl-dorm-home .mc-item img,
+.memoir-collage.tpl-dorm-grad .mc-item img{aspect-ratio:4/3}
+/* 朋友们模板 */
+.memoir-collage.tpl-friends{background:linear-gradient(170deg,#f7a8c4,#ffd9a8)}
+.memoir-collage.tpl-friends .mc-cap{color:#7a2440;text-shadow:none}
+.memoir-collage.tpl-friends figcaption{font-size:13px}
+/* 青春画面页 */
+.memoir-scene{display:flex;gap:11px;text-align:left;background:rgba(255,255,255,.78);
+  border-radius:15px;padding:13px 14px;margin:10px 0;align-items:flex-start}
+.memoir-scene.featured{background:rgba(255,255,255,.95);border:2px solid #e8437a;
+  box-shadow:0 8px 20px rgba(232,67,122,.25)}
+.ms-icon{font-size:30px;line-height:1.2;flex:0 0 auto}
+.ms-body b{font-size:16px}
+.ms-body p{margin:5px 0 0;font-size:14px;line-height:1.65;opacity:.88}
+.ms-badge{background:#e8437a;color:#fff;font-size:11px;font-weight:800;
+  padding:2px 8px;border-radius:999px;vertical-align:2px}
