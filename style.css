@@ -42,6 +42,19 @@ input{font-family:inherit}
   border-radius:12px;color:#fff;background:rgba(70,80,92,.95)}
 #hide-actions button.primary{background:linear-gradient(180deg,#8e44ad,#6c3483)}
 #hide-actions button.danger{background:rgba(192,57,43,.94)}
+/* 参加躲猫猫期间：打卡/拍照等其它按钮先隐藏，只留进出建筑+躲猫猫相关
+   （btn-hide/btn-hide-join/hide-banner/hide-panel、btn-enter/exit-building 不在此列） */
+body.hide-playing #topbtns,body.hide-playing #btn-online,body.hide-playing #btn-photo,
+body.hide-playing #btn-memoir,body.hide-playing #btn-bell,body.hide-playing #btn-author-unlock,
+body.hide-playing #btn-announce,body.hide-playing #btn-admin,body.hide-playing #emote-bar,
+body.hide-playing #btn-chat,body.hide-playing #announce-bar,
+body.hide-playing #checkin-progress,body.hide-playing #photo-progress,
+body.hide-playing #btn-checkin,body.hide-playing #btn-photo-spot,body.hide-playing #btn-phone,
+body.hide-playing #btn-note,body.hide-playing #btn-greet,body.hide-playing #btn-gaokao,
+body.hide-playing #btn-fruit,body.hide-playing #btn-activity,body.hide-playing #btn-activity-leave,
+body.hide-playing #btn-bb-pass,body.hide-playing #btn-bb-shoot,body.hide-playing #activity-prompt,
+body.hide-playing #btn-seat,body.hide-playing #btn-dorm-talk,body.hide-playing #dorm-talk-bar,
+body.hide-playing #btn-clinic-talk{display:none!important}
 #btn-activity{position:fixed;left:50%;bottom:118px;transform:translateX(-50%);z-index:6;
   background:#1e7a46;color:#fff;font-size:17px;font-weight:700;padding:12px 30px;
   border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.4);white-space:nowrap}

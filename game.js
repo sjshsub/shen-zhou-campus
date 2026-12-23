@@ -2738,7 +2738,7 @@ window.addEventListener('keydown', e => {
    一人发起当找的人，靠近发起人加入；开始后双方互相看不到位置
    （服务端不下发，小地图也没点），同场景靠近320px才现身；
    躲藏30秒找的人冻结闭眼，寻找时间按人数算，被抓变帮手。 */
-let hideState = null, hidePanelOpen = false, hideBannerSec = -1;
+let hideState = null, hidePanelOpen = false, hideBannerSec = -1, hideUiSuppressed = false;
 const hideSeekSide = r => r === 'seeker' || r === 'helper';
 function myHideRole() {
   if (!hideState || !me.id) return null;
@@ -2747,6 +2747,24 @@ function myHideRole() {
 }
 function hideActive() {
   return !!hideState && (hideState.phase === 'hiding' || hideState.phase === 'seeking');
+}
+function hideParticipating() { // 已加入（含大厅等待）且未结算：只留进出建筑+躲猫猫相关按钮
+  return entered && !!myHideRole() && hideState.phase !== 'finished';
+}
+function syncHidePlayingUI() {
+  const on = hideParticipating();
+  document.body.classList.toggle('hide-playing', on);
+  if (on === hideUiSuppressed) return;
+  hideUiSuppressed = on;
+  if (!on) return; // 退出/结算/取消后 CSS 类移除，各按钮按原逻辑自动恢复
+  // 正在开着的其它面板一并关掉，免得挡画面或结算后自己弹回来
+  ['entry', 'chat', 'online-panel', 'pm-panel', 'announce-panel', 'memoir-panel',
+   'photo-modal', 'gaokao-panel', 'fruit-panel', 'wall-panel', 'img-lightbox']
+    .forEach(id => { const el = $(id); if (el) el.classList.add('hidden'); });
+  photoCompose = null; // 取消待拍的打卡拍照构图
+  closeClinicTalk();
+  if (myPhone) hangupPhone(true);
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
 }
 function hideVisible(o) { // 躲猫猫进行中对方是否现身（渲染/小地图共用）
   if (!hideActive()) return true;
@@ -2775,6 +2793,7 @@ function applyHideState(hide, event) {
     hidePanelOpen = true; // 结算自动弹面板看结果
   if (!hideState) hidePanelOpen = false;
   hideBannerSec = -1;
+  syncHidePlayingUI();
   renderHidePanel();
 }
 function hideRoleLabel(r) {
@@ -2825,6 +2844,7 @@ function renderHidePanel() {
 }
 function updateHideUI(now) { // 每帧：按钮文案/靠近加入按钮/顶部横幅倒计时
   const btn = $('btn-hide'), joinBtn = $('btn-hide-join'), banner = $('hide-banner');
+  syncHidePlayingUI();
   if (!entered) { joinBtn.classList.add('hidden'); banner.classList.add('hidden'); return; }
   const g = hideState, mine = myHideRole();
   btn.textContent = !g ? '🫣 躲猫猫'
