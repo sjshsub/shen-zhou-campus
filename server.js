@@ -38,8 +38,6 @@ async function initStore() {
       k TEXT PRIMARY KEY, spots TEXT, updated INTEGER)`);
     await turso.execute(`CREATE TABLE IF NOT EXISTS announce (
       id INTEGER PRIMARY KEY, title TEXT, body TEXT, at INTEGER)`);
-    await turso.execute(`CREATE TABLE IF NOT EXISTS graffiti (
-      wall TEXT PRIMARY KEY, strokes TEXT, updated INTEGER)`);
     await turso.execute(`CREATE TABLE IF NOT EXISTS stats (
       k TEXT PRIMARY KEY, v TEXT, updated INTEGER)`);
     console.log('[store] Turso 已连接');
@@ -57,7 +55,6 @@ function readLocalStore() {
   raw.replies = Array.isArray(raw.replies) ? raw.replies : [];
   raw.checkins = raw.checkins && typeof raw.checkins === 'object' ? raw.checkins : {};
   raw.announce = raw.announce || null;
-  raw.graffiti = raw.graffiti && typeof raw.graffiti === 'object' ? raw.graffiti : {};
   raw.peak = raw.peak && Number(raw.peak.count) > 0
     ? { count: Math.floor(Number(raw.peak.count)), at: Number(raw.peak.at) || null }
     : { count: 0, at: null };
@@ -76,9 +73,6 @@ function writeLocalStore() {
   st.notes = st.notes.slice(-500);
   const keep = new Set(st.notes.map(n => n.id));
   st.replies = st.replies.filter(r => keep.has(r.noteId)).slice(-5000);
-  if (st.graffiti) Object.keys(st.graffiti).forEach(k => {
-    if (Array.isArray(st.graffiti[k])) st.graffiti[k] = st.graffiti[k].slice(-600);
-  });
   fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
   fs.writeFileSync(DATA_FILE, JSON.stringify(st, null, 2));
 }
@@ -254,56 +248,6 @@ async function saveAnnounce(a) {
       args: [a.title, a.body, a.at] });
     else await turso.execute('DELETE FROM announce WHERE id = 1');
   } else { readLocalStore().announce = a; writeLocalStore(); }
-}
-
-/* 涂鸦墙笔画：两面墙各自独立，{east:[stroke],west:[stroke]}，
-   stroke={c:颜色,w:粗细,e:橡皮,p:[x,y,...]归一化1000x320}，每墙最多600笔 */
-let graffitiStore = { east: [], west: [] };
-let graffitiSaveTimer = null;
-async function loadGraffiti() {
-  if (turso) {
-    const rs = await turso.execute('SELECT wall, strokes FROM graffiti');
-    graffitiStore = { east: [], west: [] };
-    rs.rows.forEach(r => {
-      try { const a = JSON.parse(r.strokes || '[]');
-        if (Array.isArray(a) && graffitiStore[r.wall]) graffitiStore[r.wall] = a.slice(-600);
-      } catch (e) {}
-    });
-  } else {
-    const g = readLocalStore().graffiti || {};
-    graffitiStore = { east: Array.isArray(g.east) ? g.east.slice(-600) : [],
-                      west: Array.isArray(g.west) ? g.west.slice(-600) : [] };
-  }
-  return graffitiStore;
-}
-function saveGraffitiSoon() { // 笔画频繁，合并落盘（500ms 防抖）
-  clearTimeout(graffitiSaveTimer);
-  graffitiSaveTimer = setTimeout(async () => {
-    try {
-      if (turso) {
-        for (const wall of ['east', 'west'])
-          await turso.execute({ sql: `INSERT INTO graffiti (wall, strokes, updated) VALUES (?,?,?)
-            ON CONFLICT(wall) DO UPDATE SET strokes = excluded.strokes, updated = excluded.updated`,
-            args: [wall, JSON.stringify(graffitiStore[wall]), Date.now()] });
-      } else { readLocalStore().graffiti = graffitiStore; writeLocalStore(); }
-    } catch (e) { console.error('[graffiti] 保存失败', e.message); }
-  }, 500);
-}
-const GRAFFITI_COLORS = ['#6b6b6b', '#222222', '#c0392b', '#2e6fb0', '#000000'];
-function cleanStroke(st) { // 校验并清洗一笔涂鸦，非法返回 null
-  if (!st || typeof st !== 'object' || !Array.isArray(st.p)) return null;
-  if (st.p.length < 2 || st.p.length > 160 || st.p.length % 2) return null;
-  const pts = [];
-  for (let i = 0; i + 1 < st.p.length; i += 2) {
-    const x = Number(st.p[i]), y = Number(st.p[i + 1]);
-    if (!isFinite(x) || !isFinite(y) || x < 0 || x > 1000 || y < 0 || y > 320) return null;
-    pts.push(Math.round(x), Math.round(y));
-  }
-  const w = Number(st.w);
-  if (![3, 6, 9, 12, 18, 36].includes(w)) return null;
-  const e = st.e ? 1 : 0;
-  const c = GRAFFITI_COLORS.includes(st.c) ? st.c : '#6b6b6b';
-  return { c, w, e, p: pts };
 }
 
 /* 历史最高同时在线：峰值人数 + 发生时间，持久化（Turso stats 表 / 本地 JSON peak） */
@@ -572,7 +516,7 @@ wss.on('connection', ws => {
         x: M.SPAWN.x + (Math.random() * 60 - 30), y: M.SPAWN.y,
         dir: 'up', moving: false, activity: null,
         scene: 'outdoor', pose: null, seat: null, returnX: 0, returnY: 0,
-        lastPosAt: Date.now(), lastChatAt: 0, lastNoteAt: 0, lastReplyAt: 0, lastLikeAt: 0, lastEmoteAt: 0, lastPmAt: 0, lastDormTalkAt: 0, dormTalkIdx: 0, lastDeleteAt: 0, lastAdminAt: 0, phone: null, lastGraffitiAt: 0, lastGreetAt: 0 };
+        lastPosAt: Date.now(), lastChatAt: 0, lastNoteAt: 0, lastReplyAt: 0, lastLikeAt: 0, lastEmoteAt: 0, lastPmAt: 0, lastDormTalkAt: 0, dormTalkIdx: 0, lastDeleteAt: 0, lastAdminAt: 0, phone: null, lastGreetAt: 0 };
       players.set(id, me); bySecret.set(secret, id);
       await noteOnlinePeak(); // 破纪录则更新历史最高并落盘
       send({ type: 'welcome', id, secret, online: players.size,
@@ -580,7 +524,7 @@ wss.on('connection', ws => {
         players: [...players.values()].map(pub), notes: notesCache, chat: chatHistory,
         activities: actList(), weather: weatherCache,
         announce: announceCache, checkins: me.checkins, title: me.title,
-        phoneBusy: phoneBusyObj(), graffiti: graffitiStore });
+        phoneBusy: phoneBusyObj() });
       broadcast({ type: 'player_joined', player: pub(me), online: players.size,
         peak: peak.count, peakAt: peak.at }, id);
       return;
@@ -1057,23 +1001,6 @@ wss.on('connection', ws => {
       broadcast({ type: 'phone_state', phones: phoneBusyObj() });
     } else if (m.type === 'phone_leave') {
       releasePhone(me);
-    } else if (m.type === 'graffiti_stroke') {
-      // 涂鸦一笔：须站在对应涂鸦墙边，笔画限长限频，实时广播+持久化
-      const reject = reason => send({ type: 'graffiti_rejected', reason });
-      const wall = M.phoneWallById(String(m.wall || ''));
-      if (!wall || !wall.graffiti) return reject('没有这面涂鸦墙');
-      if (me.scene !== 'outdoor') return reject('涂鸦墙在室外，先出去再划');
-      if (!M.nearPhoneWall(wall, me.x, me.y))
-        return reject('要站在涂鸦墙边才能划');
-      if (Date.now() - me.lastGraffitiAt < 90) return reject('划慢一点');
-      const stroke = cleanStroke(m.stroke);
-      if (!stroke) return reject('这一笔没划上，再试试');
-      me.lastGraffitiAt = Date.now();
-      const list = graffitiStore[wall.id];
-      list.push(stroke);
-      if (list.length > 600) graffitiStore[wall.id] = list.slice(-600);
-      saveGraffitiSoon();
-      broadcast({ type: 'graffiti_stroke', wall: wall.id, stroke, by: me.id });
     }
   });
   ws.on('close', () => {
@@ -1089,7 +1016,7 @@ wss.on('connection', ws => {
 
 initStore().then(async () => {
   const n = await loadNotes();
-  await loadCheckins(); await loadAnnounce(); await loadGraffiti(); await loadPeak();
+  await loadCheckins(); await loadAnnounce(); await loadPeak();
   return n;
 }).then(n => {
   notesCache = n;

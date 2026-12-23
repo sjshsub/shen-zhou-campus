@@ -104,7 +104,6 @@ const me = { id: null, secret: sessionStorage.getItem('campus_secret') || '',
 const others = new Map(); // id -> {.., tx, ty 目标位置用于插值}
 let notes = [], onlineCount = 0, entered = false;
 let phoneBusy = {};                          // phoneId -> playerId（电话占用，全员同步）
-let graffitiStrokes = { east: [], west: [] }; // 两面涂鸦墙笔画（持久化，welcome 下发；厕所旁电话无涂鸦）
 const SPEED = 246;
 let photoCompose = null; // 拍照打卡自动构图：{spot, captureAt}，期间冻结移动、镜头对准地标 // px/s，地图放大1.45倍后略调快（原205 x1.2），免得走太慢
 
@@ -715,43 +714,9 @@ function drawWall(g, b) {
   });
   label(g, '留言墙', b.x + b.w / 2, b.y - 16);
 }
-/* 涂鸦纹理：每面墙一张离屏画布（1000x320 归一化坐标），笔画增量绘制，
-   橡皮用 destination-out；游戏墙面和涂鸦面板共用同一套笔画数据 */
-const graffitiTex = {};
-function drawStrokeOn(g, st) {
-  if (!st || !st.p || st.p.length < 2) return;
-  g.save();
-  g.globalCompositeOperation = st.e ? 'destination-out' : 'source-over';
-  g.strokeStyle = st.c || '#6b6b6b'; g.fillStyle = st.c || '#6b6b6b';
-  g.lineWidth = st.w || 4; g.lineCap = 'round'; g.lineJoin = 'round';
-  g.beginPath(); g.moveTo(st.p[0], st.p[1]);
-  if (st.p.length === 2) g.lineTo(st.p[0] + .1, st.p[1] + .1);
-  for (let i = 2; i + 1 < st.p.length; i += 2) g.lineTo(st.p[i], st.p[i + 1]);
-  g.stroke(); g.restore();
-}
-function graffitiTexture(wallId) {
-  if (!graffitiTex[wallId]) {
-    const c = document.createElement('canvas'); c.width = 1000; c.height = 320;
-    graffitiTex[wallId] = c;
-    const g = c.getContext('2d');
-    (graffitiStrokes[wallId] || []).forEach(st => drawStrokeOn(g, st));
-  }
-  return graffitiTex[wallId];
-}
-function applyGraffitiStroke(wallId, st) { // 收到/画完一笔：存数据 + 画到纹理和面板
-  const list = graffitiStrokes[wallId] || (graffitiStrokes[wallId] = []);
-  list.push(st);
-  if (list.length > 600) { // 超上限丢最旧并重绘纹理
-    graffitiStrokes[wallId] = list.slice(-600);
-    delete graffitiTex[wallId];
-  } else drawStrokeOn(graffitiTexture(wallId).getContext('2d'), st);
-  if (graffitiWallCur && graffitiWallCur.id === wallId &&
-      !$('graffiti-panel').classList.contains('hidden'))
-    drawStrokeOn($('graffiti-canvas').getContext('2d'), st);
-}
-/* 校园电话墙：白墙 + 只显示一台黄色墙式电话机（「电话×5」牌，靠近面板
-   选 5 台）+ 下半部涂鸦区（实物照片：黄机身、黑听筒、按键、小屏幕、
-   线绳，墙上满是铅笔划痕） */
+/* 校园电话墙：干净白墙 + 黄色墙式电话机（实物照片：黄机身、黑听筒、
+   按键、小屏幕、线绳）；东西竖墙五台竖着一列全显示，厕所旁只显示
+   一台（「电话×5」牌，靠近面板选 5 台） */
 function drawPhoneWall(g, w) {
   g.fillStyle = 'rgba(0,0,0,.22)'; g.fillRect(w.x + 6, w.y + 8, w.w, w.h);
   if (!w.vertical) { g.fillStyle = '#ddd3b8'; g.fillRect(w.x - 8, w.y + w.h, w.w + 16, 14); } // 墙前地面
@@ -760,36 +725,6 @@ function drawPhoneWall(g, w) {
   g.fillStyle = '#c9c2ae'; g.fillRect(w.x - 4, w.y - 8, w.w + 8, 12);    // 墙顶压边
   g.strokeStyle = 'rgba(150,145,130,.7)'; g.lineWidth = 2;
   g.strokeRect(w.x + 2, w.y + 2, w.w - 4, w.h - 4);
-  // 铅笔涂鸦划痕底纹（确定性伪随机，两面墙纹路不同）
-  let seed = w.id === 'east' ? 777 : w.id === 'wc' ? 555 : 333;
-  const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
-  g.strokeStyle = 'rgba(105,105,105,.35)'; g.lineWidth = 1.4;
-  g.save(); g.beginPath(); g.rect(w.x, w.y, w.w, w.h); g.clip(); // 划痕不溢出窄墙
-  for (let i = 0; i < (w.graffiti ? 46 : 10); i++) {
-    const sx = w.x + 8 + rnd() * Math.max(4, w.w - 16),
-          sy = w.y + (w.vertical ? 8 : 58) + rnd() * Math.max(4, w.h - (w.vertical ? 16 : 66));
-    g.beginPath(); g.moveTo(sx, sy);
-    g.quadraticCurveTo(sx + (rnd() - .5) * 90, sy + (rnd() - .5) * 26,
-                       sx + (rnd() - .5) * 130, sy + (rnd() - .5) * 34);
-    g.stroke();
-  }
-  g.restore();
-  // 涂鸦区：玩家笔画纹理（厕所旁竖排电话无涂鸦区）
-  if (w.graffiti) {
-    const gr = w.graffiti;
-    g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(gr.x, gr.y, gr.w, gr.h);
-    if (gr.h > gr.w) { // 竖版涂鸦区：纹理旋转90°贴合窄墙，笔画不变形
-      g.save(); g.translate(gr.x + gr.w, gr.y); g.rotate(Math.PI / 2);
-      g.drawImage(graffitiTexture(w.id), 0, 0, gr.h, gr.w); g.restore();
-    } else g.drawImage(graffitiTexture(w.id), gr.x, gr.y, gr.w, gr.h);
-    g.strokeStyle = 'rgba(150,145,130,.8)'; g.lineWidth = 2;
-    g.strokeRect(gr.x, gr.y, gr.w, gr.h);
-    g.fillStyle = 'rgba(90,80,60,.85)';
-    g.font = 'bold ' + (gr.h > gr.w ? 11 : 13) + 'px "PingFang SC","Microsoft YaHei",sans-serif';
-    g.textBaseline = 'middle';
-    if (gr.h > gr.w) { g.textAlign = 'center'; g.fillText('✏️涂鸦', gr.x + gr.w / 2, gr.y + 11); }
-    else { g.textAlign = 'right'; g.fillText('✏️涂鸦墙', gr.x + gr.w - 4, gr.y + 11); }
-  }
   // 顶部小牌（竖排小电话亭牌子小一号，贴在亭顶）
   const signW = w.vertical ? 64 : 104;
   g.fillStyle = '#b03a2a'; roundRect(g, w.cx - signW / 2, w.y - 26, signW, 24, 6); g.fill();
@@ -818,8 +753,8 @@ function drawPhoneWall(g, w) {
     g.fillStyle = 'rgba(46,125,107,.85)'; g.fillRect(w.x - 14, w.y + 10, 14, w.h - 10);
     g.fillStyle = 'rgba(37,104,87,.9)'; g.fillRect(w.x - 14, w.y + 10, 3, w.h - 10);
   }
-  // 黄色墙式电话机（三处 single：地图只画一台，面板里可选 5 台；
-  // 任一台占用时这台显示占用灯）
+  // 黄色墙式电话机（东西竖墙五台一列全画；厕所旁 single 只画一台，
+  // 面板里可选 5 台，任一台占用时这台显示占用灯）
   (w.single ? [w.phones.find(ph => phoneBusy[ph.id]) || w.phones[0]] : w.phones).forEach(ph => {
     const busy = !!phoneBusy[ph.id];
     if (w.vertical) { const ps = w.w >= 60 ? .95 : .68; g.save(); g.translate(ph.cx, ph.cy); g.scale(ps, ps); g.translate(-ph.cx, -ph.cy); }
@@ -2829,8 +2764,6 @@ function onMsg(m) {
       applyAnnounce(m.announce || null, false); updateCheckinProgress();
       activities = m.activities || [];
       phoneBusy = m.phoneBusy || {};
-      graffitiStrokes = m.graffiti || { east: [], west: [] };
-      Object.keys(graffitiTex).forEach(k => delete graffitiTex[k]);
       me.phone = null;
       applyWeather(m.weather);
       if (m.serverNow) serverOffset = m.serverNow - Date.now();
@@ -3013,12 +2946,6 @@ function onMsg(m) {
       toast(m.reason || '电话打不通');
       if (myPhone && phoneBusy[myPhone] !== me.id) { /* 占用失败，保持面板可选别的 */ }
       renderPhoneSelect();
-      break;
-    case 'graffiti_stroke':
-      if (m.by !== me.id) applyGraffitiStroke(m.wall, m.stroke); // 自己的已本地画好
-      break;
-    case 'graffiti_rejected':
-      toast(m.reason || '涂鸦失败');
       break;
     case 'weather':
       applyWeather(m.weather);
@@ -4828,11 +4755,11 @@ $('photo-modal').addEventListener('click', e => {
   if (e.target === $('photo-modal')) $('photo-modal').classList.add('hidden');
 });
 
-/* ---------- 校园墙式电话 + 涂鸦墙 ----------
-   三处电话（西南/东南教学楼旁贴墙电话墙 + 栅栏厕所西侧竖排小电话亭）
-   各 5 台黄色墙式电话机，每台独立占用；两面电话墙下半部涂鸦区可划，
-   笔画实时广播 + 持久化，别人走近在墙面上能看见（厕所旁无涂鸦）。 */
-let myPhone = null, phoneWallCur = null, graffitiWallCur = null;
+/* ---------- 校园墙式电话 ----------
+   三处电话（西南/东南教学楼旁竖贴墙电话墙，五台竖着一列 +
+   栅栏厕所西侧小电话亭，只显示一台）各 5 台黄色墙式电话机，
+   每台独立占用，墙面干净。 */
+let myPhone = null, phoneWallCur = null;
 let dialed = '', callState = 'idle', callWho = '', callLines = [], callIdx = 0;
 let callTimers = [];
 const FAMILY_CALLS = [
@@ -4860,7 +4787,6 @@ function updatePhoneUI(now) {
   const w = nearestPhoneWall();
   const show = !!w && !myActivity();
   $('btn-phone').classList.toggle('hidden', !show);
-  $('btn-graffiti').classList.toggle('hidden', !(show && w.graffiti));
   if (show) {
     const free = w.phones.filter(ph => !phoneBusy[ph.id]).length;
     $('btn-phone').textContent = free ? '☎️ 打电话' : '☎️ 电话全占线';
@@ -4997,109 +4923,3 @@ function hangupPhone(notifyServer) {
 $('phone-hangup').onclick = () => { hangupPhone(true); toast('电话挂断啦'); };
 $('phone-close').onclick = () => hangupPhone(true);
 
-/* 涂鸦墙面板：手指/鼠标划，笔画分段实时广播，服务端持久化 */
-let graffitiColor = '#6b6b6b', graffitiWidth = 6, graffitiErase = false;
-let drawing = null; // {points:[x,y,...], chunk:[...], lastFlush}
-function redrawGraffitiPanel() {
-  const c = $('graffiti-canvas'), g = c.getContext('2d');
-  g.clearRect(0, 0, c.width, c.height);
-  if (graffitiWallCur)
-    (graffitiStrokes[graffitiWallCur.id] || []).forEach(st => drawStrokeOn(g, st));
-}
-$('btn-graffiti').onclick = () => {
-  const w = nearestPhoneWall();
-  if (!w) return;
-  if (!wsReady()) return toast('还没连上服务器，稍等一下');
-  graffitiWallCur = w;
-  $('graffiti-title').textContent = w.label + ' · 涂鸦墙';
-  $('graffiti-panel').classList.remove('hidden');
-  redrawGraffitiPanel();
-};
-$('graffiti-close').onclick = () => $('graffiti-panel').classList.add('hidden');
-document.querySelectorAll('.graffiti-colors button').forEach(b => {
-  b.style.background = b.dataset.color;
-  if (b.dataset.color === graffitiColor) b.classList.add('on');
-  b.onclick = () => {
-    graffitiColor = b.dataset.color; graffitiErase = false;
-    $('graffiti-erase').classList.remove('on');
-    document.querySelectorAll('.graffiti-colors button')
-      .forEach(x => x.classList.toggle('on', x === b));
-  };
-});
-document.querySelectorAll('.graffiti-widths button').forEach(b => {
-  if (Number(b.dataset.width) === graffitiWidth) b.classList.add('on');
-  b.onclick = () => {
-    graffitiWidth = Number(b.dataset.width);
-    document.querySelectorAll('.graffiti-widths button')
-      .forEach(x => x.classList.toggle('on', x === b));
-  };
-});
-$('graffiti-erase').onclick = () => {
-  graffitiErase = !graffitiErase;
-  $('graffiti-erase').classList.toggle('on', graffitiErase);
-};
-function graffitiPos(e) {
-  const c = $('graffiti-canvas'), r = c.getBoundingClientRect();
-  return [Math.round(Math.max(0, Math.min(1000, (e.clientX - r.left) / r.width * 1000))),
-          Math.round(Math.max(0, Math.min(320, (e.clientY - r.top) / r.height * 320)))];
-}
-function flushGraffitiChunk(force) {
-  if (!drawing || !graffitiWallCur) return;
-  const pts = drawing.chunk;
-  if (pts.length < 4 && !force) return;
-  if (pts.length >= 2) {
-    const st = { c: graffitiErase ? '#000000' : graffitiColor,
-                 w: graffitiErase ? graffitiWidth * 3 : graffitiWidth,
-                 e: graffitiErase ? 1 : 0, p: pts.slice() };
-    // 本地已逐段画过，只存数据不重画；服务端广播回来按 by 去重
-    const list = graffitiStrokes[graffitiWallCur.id] ||
-                 (graffitiStrokes[graffitiWallCur.id] = []);
-    list.push(st);
-    if (list.length > 600) {
-      graffitiStrokes[graffitiWallCur.id] = list.slice(-600);
-      delete graffitiTex[graffitiWallCur.id];
-    }
-    send({ type: 'graffiti_stroke', wall: graffitiWallCur.id, stroke: st });
-  }
-  // 下一段从当前点续上，保证线条不断
-  drawing.chunk = pts.length >= 2 ? pts.slice(-2) : [];
-  drawing.lastFlush = Date.now();
-}
-(function initGraffitiCanvas() {
-  const c = $('graffiti-canvas');
-  c.addEventListener('pointerdown', e => {
-    if (!graffitiWallCur) return;
-    if (!M.nearPhoneWall(graffitiWallCur, me.x, me.y))
-      return toast('要站在涂鸦墙边才能划');
-    e.preventDefault();
-    c.setPointerCapture(e.pointerId);
-    const [x, y] = graffitiPos(e);
-    drawing = { chunk: [x, y], lastFlush: Date.now(), pid: e.pointerId };
-    const st = { c: graffitiColor, w: graffitiErase ? graffitiWidth * 3 : graffitiWidth,
-                 e: graffitiErase ? 1 : 0, p: [x, y] };
-    drawStrokeOn(c.getContext('2d'), st);
-    drawStrokeOn(graffitiTexture(graffitiWallCur.id).getContext('2d'), st);
-  });
-  c.addEventListener('pointermove', e => {
-    if (!drawing || e.pointerId !== drawing.pid) return;
-    e.preventDefault();
-    const [x, y] = graffitiPos(e);
-    const pts = drawing.chunk;
-    const lx = pts[pts.length - 2], ly = pts[pts.length - 1];
-    if (Math.hypot(x - lx, y - ly) < 4) return; // 太密的点丢掉，省数据
-    pts.push(x, y);
-    const st = { c: graffitiColor, w: graffitiErase ? graffitiWidth * 3 : graffitiWidth,
-                 e: graffitiErase ? 1 : 0, p: [lx, ly, x, y] };
-    drawStrokeOn(c.getContext('2d'), st);
-    drawStrokeOn(graffitiTexture(graffitiWallCur.id).getContext('2d'), st);
-    if (pts.length >= 80 || Date.now() - drawing.lastFlush > 220)
-      flushGraffitiChunk(false);
-  });
-  const end = e => {
-    if (!drawing || e.pointerId !== drawing.pid) return;
-    flushGraffitiChunk(true);
-    drawing = null;
-  };
-  c.addEventListener('pointerup', end);
-  c.addEventListener('pointercancel', end);
-})();
