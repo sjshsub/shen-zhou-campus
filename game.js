@@ -2778,6 +2778,7 @@ function onMsg(m) {
       notes = m.notes || []; onlineCount = m.online || others.size + 1;
       myCheckins = new Set(m.checkins || []); me.title = m.title || null;
       applyAnnounce(m.announce || null, false); updateCheckinProgress();
+      updateMemoirCount(m.memoirCount);
       activities = m.activities || [];
       phoneBusy = m.phoneBusy || {};
       me.phone = null; me.author = false; authorUnlocked = false; adminMode = false; adminCode = ''; updateAuthorUi();
@@ -2793,6 +2794,8 @@ function onMsg(m) {
       onlineCount = m.online; setOnline(); break;
     case 'player_left':
       others.delete(m.id); onlineCount = m.online; setOnline(); break;
+    case 'memoir_count': // 服务端统计：多少人已创建回忆录（按钮旁徽标）
+      updateMemoirCount(m.memoirCount); break;
     case 'scene_changed':
       me.scene = m.scene; me.x = m.x; me.y = m.y;
       me.pose = null; me.seat = null; me.moving = false;
@@ -4959,7 +4962,13 @@ $('phone-close').onclick = () => hangupPhone(true);
    （photoDone）、留言墙上自己的留言/收到的回复与点赞、称号；
    在线时长按姓名+届别累计存本机 localStorage；专属关键词与配色由
    姓名+届别+进度哈希生成，每个人都不一样。末页生成纪念卡可保存。 */
-let memoirPage = 0, memoirPages = 0;
+let memoirPage = 0, memoirPages = 0, memoirCount = null;
+function updateMemoirCount(n) { // 回忆录按钮旁显示「N人已创建」（服务端计数广播）
+  if (typeof n !== 'number' || !(n >= 0)) return;
+  memoirCount = Math.floor(n);
+  const el = $('memoir-count');
+  if (el) { el.textContent = memoirCount + '人已创建'; el.classList.remove('hidden'); }
+}
 let onlineKey = '', onlineBaseSec = 0, onlineSessionAt = 0;
 function memoirHash(s) {
   let h = 2166136261;
@@ -5057,8 +5066,169 @@ function loadMemoirAnswers() {
 function memoirAnswerOpts() {
   return memoirAnswers ? memoirAnswers.a.map((x, i) => MEMOIR_QUIZ[i].opts[x]) : null;
 }
+
+/* 回忆录照片：可上传自己的照片（压缩后只存本机 localStorage，不上传服务器，
+   按姓名+届别分开存）；不传则按青春问答最怀念的地方生成像素校园照，
+   画面里有本人像素小人（性别/发型与进游戏时一致）和一位同学。 */
+let memoirPhoto = null, memoirPhotoKeyLoaded = '', refreshQuizPhoto = null;
+function memoirPhotoKey() { return 'campus-memoir-photo:' + me.name + '|' + me.cohort; }
+function loadMemoirPhoto() {
+  const key = memoirPhotoKey();
+  if (key === memoirPhotoKeyLoaded) return memoirPhoto;
+  memoirPhotoKeyLoaded = key; memoirPhoto = null;
+  try {
+    const v = localStorage.getItem(key);
+    if (v && /^data:image\/(jpeg|png);base64,/.test(v) && v.length <= 400000) memoirPhoto = v;
+  } catch (e) {}
+  return memoirPhoto;
+}
+function setMemoirPhoto(dataUrl) { // null = 移除照片，回到像素校园照
+  memoirPhoto = dataUrl; memoirPhotoKeyLoaded = memoirPhotoKey();
+  try {
+    if (dataUrl) localStorage.setItem(memoirPhotoKey(), dataUrl);
+    else localStorage.removeItem(memoirPhotoKey());
+  } catch (e) { if (dataUrl) toast('照片太大了存不下，换一张小一点的试试'); }
+  if (refreshQuizPhoto) refreshQuizPhoto();
+  if (!$('memoir-viewport').classList.contains('hidden') && memoirPages)
+    buildMemoir(memoirPage); // 停在当前页刷新照片与纪念卡
+}
+$('memoir-file').addEventListener('change', async e => {
+  const file = e.target.files && e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  if (!/^image\//.test(file.type)) return toast('只能选图片文件');
+  try { setMemoirPhoto(await compressImage(file)); toast('📷 照片放进回忆录啦'); }
+  catch (err) { toast('图片处理失败，换一张试试'); }
+});
+function pickMemoirPhoto() { loadMemoirPhoto(); $('memoir-file').click(); }
+/* 像素校园照：240×180 低清画布 + pixelated 放大，按怀念地点换场景，
+   云/窗光/花色由姓名+届别+地点种子决定，每个人生成的都不一样 */
+function memoirPixelPhoto(place, hue) {
+  const c = document.createElement('canvas'); c.width = 240; c.height = 180;
+  const g = c.getContext('2d'); g.imageSmoothingEnabled = false;
+  let s = memoirHash(me.name + '|' + me.cohort + '|' + place) || 7;
+  const rnd = () => (s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  const R = (x, y, w, h, col) => { g.fillStyle = col;
+    g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); };
+  for (let y = 0; y < 118; y += 6) // 天空渐变（带一点青春颜色）
+    R(0, y, 240, 6, 'hsl(' + (208 - y / 118 * 58) + ',72%,' + (68 + y / 118 * 18) + '%)');
+  R(0, 0, 240, 12, 'hsla(' + hue + ',85%,72%,.28)');
+  R(200, 14, 20, 20, '#ffd23f'); R(196, 18, 28, 12, '#ffd23f'); // 像素太阳
+  R(204, 10, 12, 28, '#ffd23f'); R(204, 18, 12, 12, '#ffe89a');
+  for (let i = 0; i < 4; i++) { // 云
+    const cx = rnd() * 190, cy = 8 + rnd() * 34;
+    R(cx, cy + 5, 34, 8, 'rgba(255,255,255,.92)'); R(cx + 7, cy, 20, 8, 'rgba(255,255,255,.92)');
+  }
+  g.strokeStyle = 'rgba(40,50,70,.75)'; g.lineWidth = 1.6; // 飞鸟
+  for (let i = 0; i < 3; i++) { const bx = 24 + rnd() * 120, by = 16 + rnd() * 26;
+    g.beginPath(); g.moveTo(bx - 5, by); g.lineTo(bx, by - 3); g.lineTo(bx + 5, by); g.stroke(); }
+  R(0, 104, 52, 22, 'rgba(120,140,165,.45)'); R(188, 98, 52, 28, 'rgba(120,140,165,.4)'); // 远楼
+  R(0, 118, 240, 62, '#57a84e'); R(0, 118, 240, 7, '#6cbb5e'); R(0, 158, 240, 22, '#4c9844'); // 草地
+  for (let i = 0; i < 7; i++) R(102 - i * 3, 124 + i * 8, 36 + i * 6, 8, '#e3d3ac'); // 中央小路
+  const tree = (x, y, sc) => {
+    R(x - 2 * sc, y - 16 * sc, 4 * sc, 16 * sc, '#6b4a2c');
+    R(x - 13 * sc, y - 38 * sc, 26 * sc, 16 * sc, '#2f7d3a');
+    R(x - 9 * sc, y - 46 * sc, 18 * sc, 12 * sc, '#3d9950');
+    R(x - 5 * sc, y - 42 * sc, 7 * sc, 6 * sc, '#5cb85e');
+  };
+  const building = (x, y, w, h, roof, sign, floors, cols, warm) => {
+    R(x + 3, y + 4, w, h, 'rgba(0,0,0,.18)');
+    R(x, y, w, h, '#f3e6c8'); R(x, y, w, 5, '#e0cda3');
+    for (let i = 0; i < 4; i++) R(x - 5 + i * 4, y - 13 + i * 3.4, w + 10 - i * 8, 4, roof); // 坡屋顶
+    const ww = (w - 16) / cols, wh = (h - 26) / floors;
+    for (let f = 0; f < floors; f++) for (let col = 0; col < cols; col++) {
+      const wx = x + 8 + col * ww, wy = y + 18 + f * wh;
+      R(wx, wy, ww - 5, wh - 6, '#fffdf5');
+      R(wx + 1.5, wy + 1.5, ww - 8, wh - 9,
+        rnd() < warm ? '#ffca6a' : (rnd() < .5 ? '#7fb6d9' : '#a8cfe4'));
+    }
+    R(x + w / 2 - 9, y + h - 24, 18, 24, '#5a3d26'); R(x + w / 2 - 1, y + h - 24, 2, 24, '#3d2a1a');
+    R(x + w / 2 - 26, y + 2, 52, 15, '#a83226'); // 红底招牌
+    g.fillStyle = '#fff3d6'; g.font = 'bold 11px "PingFang SC","Microsoft YaHei",sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(sign, x + w / 2, y + 10);
+  };
+  if (place === '操场') {
+    building(6, 52, 74, 62, '#c96a3b', '长江中学', 3, 4, .25);
+    R(196, 30, 3, 92, '#d8dee6'); R(199, 32, 26, 15, '#d92323'); // 升旗台国旗
+    R(202, 35, 5, 5, '#ffd23f'); R(184, 118, 28, 8, '#8a8f96');
+    R(0, 124, 240, 56, '#b5523c'); // 红色跑道
+    for (let i = 0; i < 4; i++) R(0, 132 + i * 13, 240, 2, 'rgba(255,255,255,.85)');
+    R(30, 130, 180, 34, '#4fae57'); R(30, 130, 180, 3, '#fff'); R(118, 130, 3, 34, '#fff'); // 绿茵场
+    R(38, 138, 3, 20, '#fff'); R(38, 138, 26, 3, '#fff'); R(61, 138, 3, 20, '#fff'); // 球门
+    tree(226, 122, .8);
+  } else if (place === '教室') {
+    building(42, 40, 156, 84, '#c96a3b', '教 室', 3, 6, .3);
+    R(58, 104, 124, 12, '#c0392b'); // 励志横幅
+    g.fillStyle = '#ffe9a8'; g.font = 'bold 9px "PingFang SC","Microsoft YaHei",sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('崇 德 笃 学 · 追 求 卓 越', 120, 110);
+    tree(24, 128, 1); tree(218, 128, 1.1);
+  } else if (place === '食堂') {
+    building(34, 54, 172, 70, '#a83a2e', '食 堂', 2, 7, .85);
+    [[70, 34], [112, 26], [154, 36]].forEach(p => { // 炊烟
+      R(p[0], p[1], 14, 7, 'rgba(255,255,255,.85)'); R(p[0] + 4, p[1] - 7, 9, 7, 'rgba(255,255,255,.7)'); });
+    R(196, 102, 38, 6, '#e8437a'); R(198, 108, 34, 14, '#f7ead2'); // 水果窗口
+    ['#f39c3c', '#e8437a', '#7ac74f', '#9b59b6'].forEach((col, i) =>
+      R(201 + i * 8, 111, 6, 6, col));
+    tree(18, 128, .9);
+  } else if (place === '宿舍') {
+    building(66, 20, 108, 104, '#5a6b8a', '宿 舍', 5, 5, .65);
+    for (let f = 0; f < 4; f++) R(72, 52 + f * 18, 96, 2, 'rgba(90,107,138,.55)'); // 阳台栏杆
+    ['#e8437a', '#35c2d4', '#ffd23f', '#7ac74f'].forEach((col, i) =>
+      R(82 + i * 22, 54 + (i % 2) * 36, 9, 11, col)); // 晾着的衣服
+    tree(34, 130, 1.05); tree(208, 130, .95);
+  } else if (place === '大门') {
+    R(30, 92, 34, 34, '#f3e6c8'); R(26, 84, 42, 10, '#a83a2e'); // 保安室
+    R(176, 92, 34, 34, '#f3e6c8'); R(172, 84, 42, 10, '#a83a2e');
+    [58, 164].forEach(x => { // 双柱 + 挑檐
+      R(x - 9, 40, 38, 7, '#e8e2d4'); R(x - 5, 32, 30, 7, '#f4efe2');
+      R(x, 38, 20, 90, '#7a5a44'); R(x, 38, 6, 90, '#93755c'); R(x - 3, 124, 26, 7, '#5d4433');
+      for (let i = 0; i < 9; i++) R(x + 3 + rnd() * 13, 44 + rnd() * 76, 2, 2, 'rgba(255,235,200,.5)');
+    });
+    if (emblemReady) { g.save(); g.beginPath(); g.arc(68, 56, 9, 0, 7); g.clip();
+      g.drawImage(emblemImg, 59, 47, 18, 18); g.restore(); }
+    else { g.fillStyle = '#2456a6'; g.beginPath(); g.arc(68, 56, 9, 0, 7); g.fill(); }
+    g.fillStyle = '#ffd23f'; g.font = 'bold 10px "KaiTi","STKaiti",serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    '深州长江中学'.split('').forEach((ch, i) => g.fillText(ch, 174, 52 + i * 12)); // 右柱金字
+    for (let x = 82; x < 162; x += 7) R(x, 88, 3, 38, '#23272e'); // 伸缩门
+    R(80, 86, 84, 4, '#23272e'); R(80, 122, 84, 4, '#23272e');
+    for (let i = 0; i < 6; i++) R(150 + i * 9, 116 - i * 3, 9, 5, i % 2 ? '#fff' : '#d92323'); // 道闸杆
+    R(66, 14, 108, 20, '#fffaf0'); R(66, 14, 108, 3, '#c0392b');
+    g.fillStyle = '#a83226'; g.font = 'bold 14px "KaiTi","STKaiti",serif';
+    g.fillText('深州长江中学', 120, 25);
+    tree(14, 130, .85); tree(228, 130, .85);
+  } else { // 校园 / 主楼
+    building(38, 36, 164, 88, '#c96a3b', '主 楼', 4, 7, .35);
+    R(104, 16, 32, 22, '#e08a4c'); R(100, 12, 40, 6, '#c96a3b'); // 中央塔楼
+    R(58, 58, 3, 66, '#d8dee6'); R(61, 60, 22, 13, '#d92323'); R(64, 63, 4, 4, '#ffd23f'); // 旗杆
+    R(140, 104, 52, 20, '#e8e0cc'); // 红字石墙
+    g.fillStyle = '#c0392b'; g.font = 'bold 10px "KaiTi","STKaiti",serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('崇德笃学', 162, 110); g.fillText('追求卓越', 170, 119);
+    tree(20, 130, 1); tree(222, 130, 1.05);
+  }
+  // 彩旗串（青春颜色打头）
+  for (let side = 0; side < 2; side++) for (let i = 0; i < 7; i++) {
+    const t = i / 6, x = side ? 238 - t * 86 : 2 + t * 86, y = 4 + Math.sin(t * Math.PI) * 13;
+    R(x, y, 7, 9, 'hsl(' + ((hue + i * 48) % 360) + ',78%,62%)');
+  }
+  for (let i = 0; i < 26; i++) // 草地小花
+    R(rnd() * 236, 128 + rnd() * 46, 3, 3, 'hsl(' + ((hue + rnd() * 120) % 360) + ',85%,72%)');
+  R(88, 168, 30, 5, 'rgba(0,0,0,.22)'); R(128, 168, 26, 5, 'rgba(0,0,0,.2)'); // 影子
+  drawAvatar(g, 140, 172, { gender: me.gender === 'female' ? 'male' : 'female',
+    hair: me.gender === 'female' ? 'm3' : 'f2', dir: 'down', walk: 2.1, scale: 1.32 }); // 同学
+  drawAvatar(g, 104, 174, { gender: me.gender, hair: me.hair, dir: 'down', walk: .9, scale: 1.5 }); // 本人
+  R(0, 0, 240, 3, 'rgba(90,45,20,.25)'); R(0, 177, 240, 3, 'rgba(90,45,20,.25)');
+  R(0, 0, 3, 180, 'rgba(90,45,20,.25)'); R(237, 0, 3, 180, 'rgba(90,45,20,.25)');
+  return c.toDataURL('image/png');
+}
+
 function showMemoirQuiz() {
+  loadMemoirPhoto();
   const saved = loadMemoirAnswers();
+  if (saved) send({ type: 'memoir_created' }); // 以前创建过：补报服务端计数（按姓名+届别去重）
   const sel = saved ? saved.a.slice() : MEMOIR_QUIZ.map(() => -1);
   const quiz = $('memoir-quiz');
   quiz.innerHTML =
@@ -5072,9 +5242,30 @@ function showMemoirQuiz() {
     '<div class="mq-q"><p>6. 💌 写一句心里话（可不填）</p>' +
     '<input id="mq-words" maxlength="40" placeholder="比如：长江中学，我的青春在这里">' +
     '</div>' +
+    '<div class="mq-q"><p>7. 📷 放一张你的照片（可不填）</p>' +
+    '<div class="mq-photo"><img id="mq-photo-img" class="mq-photo-img" alt="回忆录照片预览">' +
+    '<div class="mq-photo-side"><p class="mq-photo-cap" id="mq-photo-cap"></p>' +
+    '<div class="mq-photo-btns"><button id="mq-photo-btn" type="button">📷 上传我的照片</button>' +
+    '<button id="mq-photo-del" type="button" class="mq-photo-del hidden">用像素校园照</button></div>' +
+    '<p class="mq-photo-tip">不传就用为你生成的像素校园照<br>照片只存在你手机里，不会上传</p>' +
+    '</div></div></div>' +
     '<button id="mq-go" type="button">✨ 生成我的回忆录</button>' +
     '<div class="mq-err" id="mq-err"></div>';
   $('mq-words').value = saved ? saved.words : '';
+  refreshQuizPhoto = () => { // 预览：有自己的照片用照片，没有就实时生成像素校园照
+    const img = $('mq-photo-img'); if (!img) return;
+    const place = sel[0] >= 0 ? MEMOIR_QUIZ[0].opts[sel[0]].kw : '校园';
+    const hue = sel[3] >= 0 ? MEMOIR_QUIZ[3].opts[sel[3]].hue : 335;
+    img.src = memoirPhoto || memoirPixelPhoto(place, hue);
+    img.classList.toggle('pixel', !memoirPhoto);
+    $('mq-photo-cap').textContent = memoirPhoto ? '📷 我的照片'
+      : '🎮 像素校园照 · ' + place + '（选了照片就换成你的）';
+    $('mq-photo-btn').textContent = memoirPhoto ? '📷 换一张照片' : '📷 上传我的照片';
+    $('mq-photo-del').classList.toggle('hidden', !memoirPhoto);
+  };
+  refreshQuizPhoto();
+  $('mq-photo-btn').onclick = pickMemoirPhoto;
+  $('mq-photo-del').onclick = () => setMemoirPhoto(null);
   quiz.querySelectorAll('.mq-opt').forEach(btn => {
     btn.onclick = () => {
       const qi = +btn.dataset.q;
@@ -5082,6 +5273,7 @@ function showMemoirQuiz() {
       quiz.querySelectorAll('.mq-opt[data-q="' + qi + '"]')
         .forEach(b => b.classList.toggle('on', b === btn));
       $('mq-err').textContent = '';
+      if ((qi === 0 || qi === 3) && refreshQuizPhoto) refreshQuizPhoto();
     };
   });
   $('mq-go').onclick = () => {
@@ -5091,6 +5283,7 @@ function showMemoirQuiz() {
       return;
     }
     memoirAnswers = { a: sel.slice(), words: $('mq-words').value.trim().slice(0, 40) };
+    send({ type: 'memoir_created' }); // 服务端按姓名+届别去重计数并广播人数
     try { localStorage.setItem(memoirQuizKey(), JSON.stringify(memoirAnswers)); } catch (e) {}
     quiz.classList.add('hidden');
     $('memoir-viewport').classList.remove('hidden');
@@ -5117,13 +5310,16 @@ function memoirData() {
     (memoirAnswers ? memoirAnswers.a.join(',') + '|' + memoirAnswers.words : ''));
   const title = me.title || (photoDone.size >= M.PHOTO_SPOTS.length ? '拍照打卡达人'
     : mine.length >= 5 ? '留言墙常客' : myCheckins.size >= 3 ? '校园探索者' : '长江学子');
-  return { mine, myReplies, likesGot, repliesGot, title, opts,
+  const hue = opts ? (opts[0].hue + opts[3].hue) / 2 : seed % 360;
+  const place = opts ? opts[0].kw : '校园';
+  loadMemoirPhoto();
+  return { mine, myReplies, likesGot, repliesGot, title, opts, hue, place,
+    photo: memoirPhoto || memoirPixelPhoto(place, hue), photoIsMine: !!memoirPhoto,
     words: memoirAnswers ? memoirAnswers.words : '',
     keyword: opts ? opts[0].kw + ' · ' + opts[1].kw
       : MEMOIR_KEYWORDS[seed % MEMOIR_KEYWORDS.length],
     quote: opts ? opts[0].line + '；' + opts[3].line + '。'
       : MEMOIR_QUOTES[(seed >> 5) % MEMOIR_QUOTES.length],
-    hue: opts ? (opts[0].hue + opts[3].hue) / 2 : seed % 360,
     onlineSec: onlineTotalSec(),
     latest: mine.length ? mine[mine.length - 1] : null };
 }
@@ -5134,7 +5330,7 @@ function memoirPageBg(hue, i) {
   return 'background:linear-gradient(165deg,hsl(' + h + ',72%,90%),hsl(' + ((h + 42) % 360) +
     ',68%,80%));color:hsl(' + h + ',45%,26%)';
 }
-function buildMemoir() {
+function buildMemoir(keepPage) {
   const d = memoirData();
   const { y, m, day } = shanghaiDate();
   const dateStr = y + '年' + m + '月' + day + '日';
@@ -5150,6 +5346,15 @@ function buildMemoir() {
       '<img class="memoir-emblem" src="emblem.jpg" alt="校徽" onerror="this.remove()">' +
       '<h2>' + escHtml(me.name) + ' 的回忆录</h2>' +
       '<p class="mp-sub">' + escHtml(me.cohort) + '届 · 🏆 ' + escHtml(d.title) + '</p>' +
+      '<div class="memoir-polaroid"><img class="memoir-photo-img' + (d.photoIsMine ? '' : ' pixel') +
+        '" src="' + d.photo + '" alt="回忆录照片">' +
+        '<div class="memoir-photo-cap">' + (d.photoIsMine ? '📷 我的照片'
+          : '🎮 像素校园照 · ' + escHtml(d.place)) + '</div></div>' +
+      '<div class="memoir-photo-btns"><button id="memoir-photo-btn" type="button">' +
+        (d.photoIsMine ? '📷 换一张照片' : '📷 上传我的照片') + '</button>' +
+        (d.photoIsMine ? '<button id="memoir-photo-del" type="button">用像素校园照</button>' : '') +
+      '</div>' +
+      '<p class="mp-sub">不传照片就用像素校园照 · 照片只存在你手机里</p>' +
       '<div class="memoir-keyword">「' + escHtml(d.keyword) + '」</div>' +
       '<p class="mp-sub">这是根据你的青春问答生成的专属关键词</p>' +
       '<p class="memoir-quote">' + escHtml(d.quote) + '</p>' +
@@ -5206,11 +5411,15 @@ function buildMemoir() {
   ];
   $('memoir-track').innerHTML = pages.join('');
   memoirPages = pages.length;
-  memoirPage = 0;
-  $('memoir-dots').innerHTML = pages.map((_, i) => '<i' + (i ? '' : ' class="on"') + '></i>').join('');
+  memoirPage = Math.max(0, Math.min(pages.length - 1, keepPage || 0));
+  $('memoir-dots').innerHTML = pages.map((_, i) =>
+    '<i' + (i === memoirPage ? ' class="on"' : '') + '></i>').join('');
   updateMemoirNav();
   const redo = $('memoir-redo');
   if (redo) redo.onclick = showMemoirQuiz;
+  $('memoir-photo-btn').onclick = pickMemoirPhoto;
+  const mpd = $('memoir-photo-del');
+  if (mpd) mpd.onclick = () => setMemoirPhoto(null);
   drawMemoirCard(d, dateStr);
 }
 function updateMemoirNav() {
@@ -5247,8 +5456,15 @@ $('memoir-next').onclick = () => memoirGo(1);
   });
   vp.addEventListener('pointercancel', () => { startX = startY = null; });
 })();
-/* 专属纪念卡：1080×1440 竖版，配色/关键词/数据每人不同，可保存分享 */
+/* 专属纪念卡：1080×1440 竖版，带回忆录照片（自己的照片或像素校园照），
+   配色/关键词/数据每人不同，可保存分享 */
 function drawMemoirCard(d, dateStr) {
+  const img = new Image();
+  img.onload = () => paintMemoirCard(d, dateStr, img);
+  img.onerror = () => paintMemoirCard(d, dateStr, null);
+  img.src = d.photo;
+}
+function paintMemoirCard(d, dateStr, photoImg) {
   const out = document.createElement('canvas');
   out.width = 1080; out.height = 1440;
   const g = out.getContext('2d');
@@ -5261,33 +5477,51 @@ function drawMemoirCard(d, dateStr) {
   g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillStyle = 'hsl(' + d.hue + ',45%,26%)';
   g.font = '700 38px "PingFang SC","Microsoft YaHei",sans-serif';
-  g.fillText('深州长江中学 · 像素校园', 540, 128);
-  if (emblemReady) {
-    g.save();
-    g.beginPath(); g.arc(540, 292, 104, 0, 7); g.clip();
-    g.drawImage(emblemImg, 436, 188, 208, 208);
+  g.fillText('深州长江中学 · 像素校园', 540, 104);
+  // 拍立得照片（自己的照片或生成的像素校园照）
+  g.save(); g.translate(540, 350); g.rotate(-.02);
+  g.fillStyle = 'rgba(60,35,10,.28)'; roundRect(g, -248, -192, 510, 400, 14); g.fill();
+  g.fillStyle = '#fffaf0'; roundRect(g, -255, -200, 510, 400, 14); g.fill();
+  if (photoImg) {
+    const iw = 474, ih = 320, ix = -iw / 2, iy = -182;
+    let sw = photoImg.width, sh = photoImg.height, sx = 0, sy = 0;
+    if (sw / sh > iw / ih) { sw = sh * iw / ih; sx = (photoImg.width - sw) / 2; }
+    else { sh = sw * ih / iw; sy = (photoImg.height - sh) / 2; }
+    g.save(); g.beginPath(); g.rect(ix, iy, iw, ih); g.clip();
+    g.imageSmoothingEnabled = d.photoIsMine; // 像素照保持像素感
+    g.drawImage(photoImg, sx, sy, sw, sh, ix, iy, iw, ih);
     g.restore();
-    g.strokeStyle = '#fff'; g.lineWidth = 7;
-    g.beginPath(); g.arc(540, 292, 104, 0, 7); g.stroke();
+  }
+  g.fillStyle = '#7a3b22';
+  g.font = '700 34px "KaiTi","STKaiti","PingFang SC",serif';
+  g.fillText(d.photoIsMine ? '📷 我的照片' : '🎮 像素校园照 · ' + d.place, 0, 168);
+  g.restore();
+  if (emblemReady) { // 校徽小圆章压在照片右下角
+    g.save();
+    g.beginPath(); g.arc(798, 548, 54, 0, 7); g.clip();
+    g.drawImage(emblemImg, 744, 494, 108, 108);
+    g.restore();
+    g.strokeStyle = '#fff'; g.lineWidth = 6;
+    g.beginPath(); g.arc(798, 548, 54, 0, 7); g.stroke();
   }
   g.fillStyle = 'hsl(' + d.hue + ',50%,22%)';
-  g.font = '900 84px "KaiTi","STKaiti","PingFang SC",serif';
-  g.fillText(me.name + ' 的回忆录', 540, 486);
-  g.font = '700 42px "PingFang SC","Microsoft YaHei",sans-serif';
-  g.fillText(me.cohort + '届 · 🏆 ' + d.title, 540, 566);
+  g.font = '900 76px "KaiTi","STKaiti","PingFang SC",serif';
+  g.fillText(me.name + ' 的回忆录', 540, 644);
+  g.font = '700 40px "PingFang SC","Microsoft YaHei",sans-serif';
+  g.fillText(me.cohort + '届 · 🏆 ' + d.title, 540, 718);
   g.save();
-  g.translate(540, 676); g.rotate(-.03);
-  g.font = '900 58px "KaiTi","STKaiti","PingFang SC",serif';
+  g.translate(540, 812); g.rotate(-.03);
+  g.font = '900 54px "KaiTi","STKaiti","PingFang SC",serif';
   const kw = g.measureText('「' + d.keyword + '」').width + 90;
   g.fillStyle = 'rgba(255,255,255,.88)';
-  roundRect(g, -kw / 2, -56, kw, 112, 56); g.fill();
+  roundRect(g, -kw / 2, -52, kw, 104, 52); g.fill();
   g.strokeStyle = 'hsl(' + d.hue + ',60%,42%)'; g.lineWidth = 4;
-  g.setLineDash([12, 9]); roundRect(g, -kw / 2, -56, kw, 112, 56); g.stroke();
+  g.setLineDash([12, 9]); roundRect(g, -kw / 2, -52, kw, 104, 52); g.stroke();
   g.setLineDash([]);
   g.fillStyle = 'hsl(' + d.hue + ',55%,30%)';
   g.fillText('「' + d.keyword + '」', 0, 4);
   g.restore();
-  g.font = '600 40px "PingFang SC","Microsoft YaHei",sans-serif';
+  g.font = '600 38px "PingFang SC","Microsoft YaHei",sans-serif';
   g.fillStyle = 'hsl(' + d.hue + ',42%,28%)';
   const lines = [
     '📍 校园打卡 ' + myCheckins.size + ' / ' + M.CHECKINS.length,
@@ -5295,21 +5529,21 @@ function drawMemoirCard(d, dateStr) {
     '💌 留言 ' + d.mine.length + ' 条 · 收到点赞 ' + d.likesGot,
     '⏳ 在校园里 ' + fmtDuration(d.onlineSec)
   ];
-  lines.forEach((t, i) => g.fillText(t, 540, 820 + i * 78));
+  lines.forEach((t, i) => g.fillText(t, 540, 914 + i * 70));
   if (d.opts) {
-    g.font = '700 36px "PingFang SC","Microsoft YaHei",sans-serif';
-    g.fillText(d.opts.map(o => o.t.replace(/^\S+\s/, '')).join(' · '), 540, 1148);
+    g.font = '700 34px "PingFang SC","Microsoft YaHei",sans-serif';
+    g.fillText(d.opts.map(o => o.t.replace(/^\S+\s/, '')).join(' · '), 540, 1194);
   }
-  g.font = 'italic 600 36px "KaiTi","STKaiti",serif';
+  g.font = 'italic 600 35px "KaiTi","STKaiti",serif';
   const cardQuote = d.words ? '💌「' + d.words + '」'
     : (d.opts ? d.opts[4].line + '。' : d.quote);
-  g.fillText(cardQuote.length > 26 ? cardQuote.slice(0, 26) + '…' : cardQuote, 540, 1216);
-  g.font = '34px "PingFang SC","Microsoft YaHei",sans-serif';
+  g.fillText(cardQuote.length > 26 ? cardQuote.slice(0, 26) + '…' : cardQuote, 540, 1250);
+  g.font = '32px "PingFang SC","Microsoft YaHei",sans-serif';
   g.fillStyle = 'rgba(60,45,30,.75)';
-  g.fillText(dateStr, 540, 1290);
-  g.font = '700 34px "PingFang SC","Microsoft YaHei",sans-serif';
+  g.fillText(dateStr + (memoirCount ? ' · 已有 ' + memoirCount + ' 人创建回忆录' : ''), 540, 1306);
+  g.font = '700 33px "PingFang SC","Microsoft YaHei",sans-serif';
   g.fillStyle = '#a87b12';
-  g.fillText('谢承1 · 抖音 Xcheng1312', 540, 1352);
+  g.fillText('谢承1 · 抖音 Xcheng1312', 540, 1360);
   const url = out.toDataURL('image/png');
   const img = $('memoir-card-img'), dl = $('memoir-card-dl');
   if (img) img.src = url;

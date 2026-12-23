@@ -47,7 +47,7 @@
   <div id="topbtns2">
     <button id="btn-online" type="button">👥 在线</button>
     <button id="btn-photo" type="button">📷 拍照</button>
-    <button id="btn-memoir" type="button">📖 回忆录</button>
+    <button id="btn-memoir" type="button">📖 回忆录 <span id="memoir-count" class="memoir-count hidden"></span></button>
     <button id="btn-bell" type="button">🔔</button>
     <button id="btn-author-unlock" type="button" class="hidden">🔑 作者解锁</button>
     <button id="btn-announce" type="button" class="hidden">📢 发公告</button>
@@ -144,6 +144,7 @@
       <div class="memoir-head"><span>📖 我的回忆录</span>
         <button id="memoir-close" type="button">×</button></div>
       <div id="memoir-quiz" class="hidden"></div>
+      <input id="memoir-file" type="file" accept="image/*" class="hidden">
       <div id="memoir-viewport" class="hidden">
         <div id="memoir-track"></div>
       </div>

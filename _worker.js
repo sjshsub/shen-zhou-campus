@@ -146,6 +146,7 @@ export class CampusRoom {
     this.announce = undefined; // 公告 {title,body,at} | null
     this.phoneTaken = new Map(); // phoneId -> playerId（墙式电话占用）
     this.peak = undefined;      // 历史最高同时在线 {count, at}（DO storage 'peak'）
+    this.memoirCreators = undefined; // 已创建回忆录的人（名字|届别 Set，DO storage 'memoirCreators'）
   }
   async loadNotes() {
     if (this.notes) return this.notes;
@@ -209,6 +210,21 @@ export class CampusRoom {
   }
   peakFields() { const p = this.peak || { count: 0, at: null };
     return { peak: p.count, peakAt: p.at }; }
+  async loadMemoirCreators() {
+    if (this.memoirCreators === undefined) {
+      const a = await this.ctx.storage.get('memoirCreators');
+      this.memoirCreators = new Set(Array.isArray(a)
+        ? a.filter(x => typeof x === 'string') : []);
+    }
+    return this.memoirCreators;
+  }
+  async noteMemoirCreated(key) { // 按名字+届别去重，重复生成只算一次
+    await this.loadMemoirCreators();
+    if (this.memoirCreators.has(key)) return false;
+    this.memoirCreators.add(key);
+    try { await this.ctx.storage.put('memoirCreators', [...this.memoirCreators]); } catch (e) {}
+    return true;
+  }
   async loadAnnounce() {
     if (this.announce === undefined)
       this.announce = (await this.ctx.storage.get('announce')) || null;
@@ -336,7 +352,8 @@ export class CampusRoom {
     if (url.pathname === '/health') {
       await this.loadPeak();
       return Response.json({ ok: true, online: this.players.size, ...this.peakFields(),
-        notes: (await this.loadNotes()).length });
+        notes: (await this.loadNotes()).length,
+        memoirCount: (await this.loadMemoirCreators()).size });
     }
     if (url.pathname === '/api/notes') return Response.json((await this.loadNotes()).slice(-200));
     if (url.pathname === '/api/weather') return Response.json(await this.ensureWeather());
@@ -363,7 +380,7 @@ export class CampusRoom {
           x: SPAWN.x + (Math.random() * 60 - 30), y: SPAWN.y,
           dir: 'up', moving: false, activity: null,
           scene: 'outdoor', pose: null, seat: null, returnX: 0, returnY: 0,
-          author: false, lastPosAt: Date.now(), lastChatAt: 0, lastNoteAt: 0, lastReplyAt: 0, lastLikeAt: 0, lastEmoteAt: 0, lastPmAt: 0, lastDormTalkAt: 0, dormTalkIdx: 0, lastDeleteAt: 0, lastAdminAt: 0, phone: null, lastGreetAt: 0 };
+          author: false, lastPosAt: Date.now(), lastChatAt: 0, lastNoteAt: 0, lastReplyAt: 0, lastLikeAt: 0, lastEmoteAt: 0, lastPmAt: 0, lastDormTalkAt: 0, dormTalkIdx: 0, lastDeleteAt: 0, lastAdminAt: 0, phone: null, lastGreetAt: 0, lastMemoirAt: 0 };
         this.players.set(server, me); this.bySecret.set(secret, id);
         await this.noteOnlinePeak(); // 破纪录则更新历史最高并落盘
         send({ type: 'welcome', id, secret, online: this.players.size, ...this.peakFields(),
@@ -372,7 +389,8 @@ export class CampusRoom {
           notes: (await this.loadNotes()).slice(-200), chat: this.chat,
           activities: this.actList(), weather: this.weather,
           announce: await this.loadAnnounce(), checkins: me.checkins, title: me.title, author: false,
-          phoneBusy: this.phoneBusyObj() });
+          phoneBusy: this.phoneBusyObj(),
+          memoirCount: (await this.loadMemoirCreators()).size });
         this.broadcast({ type: 'player_joined', player: this.pub(me), online: this.players.size,
           ...this.peakFields() }, server);
         this.ensureWeather(); // 过期则刷新并广播 weather
@@ -828,6 +846,15 @@ export class CampusRoom {
         this.broadcast({ type: 'phone_state', phones: this.phoneBusyObj() });
       } else if (m.type === 'phone_leave') {
         this.releasePhone(me);
+      } else if (m.type === 'memoir_created') {
+        // 创建回忆录计数：身份以连接为准（名字+届别去重），限速防刷
+        const now = Date.now();
+        if (now - me.lastMemoirAt < 2000)
+          return send({ type: 'memoir_count',
+            memoirCount: (await this.loadMemoirCreators()).size });
+        me.lastMemoirAt = now;
+        await this.noteMemoirCreated(me.name + '|' + me.cohort);
+        this.broadcast({ type: 'memoir_count', memoirCount: this.memoirCreators.size });
       }
     });
     const leave = () => {

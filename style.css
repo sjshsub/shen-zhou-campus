@@ -602,3 +602,27 @@ input{font-family:inherit}
   padding:12px 14px;margin:12px 0 4px;word-break:break-word}
 #memoir-redo{margin-top:12px;background:rgba(255,255,255,.85);color:#7a3b22;border:2px solid #d8b98a;
   font-size:13.5px;font-weight:800;padding:8px 18px;border-radius:999px;cursor:pointer}
+/* 回忆录按钮旁：服务端统计的已创建人数 */
+.memoir-count{display:inline-block;background:#e8437a;color:#fff;font-size:10.5px;font-weight:800;
+  padding:2px 7px;border-radius:999px;margin-left:3px;vertical-align:1px;white-space:nowrap}
+/* 回忆录照片：上传自己的照片或生成的像素校园照（拍立得相框） */
+.memoir-polaroid{background:#fffaf0;border-radius:8px;padding:10px 10px 6px;width:min(262px,82%);
+  margin:10px auto 8px;box-shadow:0 10px 24px rgba(60,35,10,.28);transform:rotate(-1.6deg)}
+.memoir-photo-img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:4px;display:block;background:#dcebf5}
+.memoir-photo-img.pixel,.mq-photo-img.pixel{image-rendering:pixelated}
+.memoir-photo-cap{font-family:"KaiTi","STKaiti",serif;font-size:15px;font-weight:700;color:#7a3b22;
+  text-align:center;padding:6px 0 2px}
+.memoir-photo-btns{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:2px 0 6px}
+.memoir-photo-btns button{background:rgba(255,255,255,.9);color:#7a3b22;border:2px solid #e3b7c8;
+  font-size:13px;font-weight:800;padding:7px 15px;border-radius:999px;cursor:pointer}
+.mq-photo{display:flex;gap:12px;align-items:center;background:rgba(255,255,255,.72);
+  border-radius:14px;padding:10px 12px}
+.mq-photo-img{width:104px;aspect-ratio:4/3;object-fit:cover;border-radius:8px;flex:0 0 auto;
+  box-shadow:0 6px 16px rgba(60,35,10,.25);background:#dcebf5}
+.mq-photo-side{flex:1;min-width:0}
+.mq-photo-cap{font-size:13px;font-weight:800;color:#7a3b22;margin:0 0 7px;line-height:1.45}
+.mq-photo-btns{display:flex;gap:7px;flex-wrap:wrap}
+.mq-photo-btns button{background:#e8437a;color:#fff;border:none;font-size:13px;font-weight:800;
+  padding:7px 13px;border-radius:999px;cursor:pointer}
+.mq-photo-btns button.mq-photo-del{background:rgba(255,255,255,.9);color:#7a3b22;border:2px solid #e3b7c8}
+.mq-photo-tip{font-size:12px;opacity:.72;margin:7px 0 0;line-height:1.5}

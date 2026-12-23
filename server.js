@@ -55,6 +55,8 @@ function readLocalStore() {
   raw.replies = Array.isArray(raw.replies) ? raw.replies : [];
   raw.checkins = raw.checkins && typeof raw.checkins === 'object' ? raw.checkins : {};
   raw.announce = raw.announce || null;
+  raw.memoirCreators = Array.isArray(raw.memoirCreators)
+    ? [...new Set(raw.memoirCreators.filter(x => typeof x === 'string'))] : [];
   raw.peak = raw.peak && Number(raw.peak.count) > 0
     ? { count: Math.floor(Number(raw.peak.count)), at: Number(raw.peak.at) || null }
     : { count: 0, at: null };
@@ -277,6 +279,31 @@ async function noteOnlinePeak() { // 在线人数变化（有人加入）时调�
   return peak;
 }
 
+/* 回忆录已创建人数：按「名字|届别」去重，持久化（Turso stats 表 / 本地 JSON），
+   welcome 带当前人数，新增时广播 memoir_count，按钮旁徽标实时更新 */
+let memoirCreators = new Set();
+async function loadMemoirCreators() {
+  if (turso) {
+    const rs = await turso.execute("SELECT v FROM stats WHERE k = 'memoir_creators'");
+    try { const a = rs.rows.length ? JSON.parse(rs.rows[0].v || '[]') : [];
+      if (Array.isArray(a)) memoirCreators = new Set(a.filter(x => typeof x === 'string'));
+    } catch (e) {}
+  } else memoirCreators = new Set(readLocalStore().memoirCreators || []);
+  return memoirCreators;
+}
+async function noteMemoirCreated(key) { // 返回是否新增（同一个人重复生成只算一次）
+  if (memoirCreators.has(key)) return false;
+  memoirCreators.add(key);
+  try {
+    if (turso) await turso.execute({ sql: `INSERT INTO stats (k, v, updated)
+      VALUES ('memoir_creators',?,?)
+      ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated = excluded.updated`,
+      args: [JSON.stringify([...memoirCreators]), Date.now()] });
+    else { readLocalStore().memoirCreators = [...memoirCreators]; writeLocalStore(); }
+  } catch (e) { console.error('[memoir] 保存失败', e.message); }
+  return true;
+}
+
 /* ---------- HTTP：静态站 + 健康检查 ---------- */
 const MIME = { '.html':'text/html; charset=utf-8', '.js':'text/javascript; charset=utf-8',
   '.css':'text/css; charset=utf-8', '.json':'application/json', '.png':'image/png',
@@ -288,6 +315,7 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({ ok: true, online: players.size,
       peak: peak.count, peakAt: peak.at, notes: notesCache.length,
+      memoirCount: memoirCreators.size,
       weather: weatherCache ? { code: weatherCache.code, temp: weatherCache.temp } : null }));
   }
   if (url.pathname === '/api/weather') {
@@ -526,7 +554,7 @@ wss.on('connection', ws => {
         x: M.SPAWN.x + (Math.random() * 60 - 30), y: M.SPAWN.y,
         dir: 'up', moving: false, activity: null,
         scene: 'outdoor', pose: null, seat: null, returnX: 0, returnY: 0,
-        author: false, lastPosAt: Date.now(), lastChatAt: 0, lastNoteAt: 0, lastReplyAt: 0, lastLikeAt: 0, lastEmoteAt: 0, lastPmAt: 0, lastDormTalkAt: 0, dormTalkIdx: 0, lastDeleteAt: 0, lastAdminAt: 0, phone: null, lastGreetAt: 0 };
+        author: false, lastPosAt: Date.now(), lastChatAt: 0, lastNoteAt: 0, lastReplyAt: 0, lastLikeAt: 0, lastEmoteAt: 0, lastPmAt: 0, lastDormTalkAt: 0, dormTalkIdx: 0, lastDeleteAt: 0, lastAdminAt: 0, phone: null, lastGreetAt: 0, lastMemoirAt: 0 };
       players.set(id, me); bySecret.set(secret, id);
       await noteOnlinePeak(); // 破纪录则更新历史最高并落盘
       send({ type: 'welcome', id, secret, online: players.size,
@@ -534,7 +562,7 @@ wss.on('connection', ws => {
         players: [...players.values()].map(pub), notes: notesCache, chat: chatHistory,
         activities: actList(), weather: weatherCache,
         announce: announceCache, checkins: me.checkins, title: me.title, author: false,
-        phoneBusy: phoneBusyObj() });
+        phoneBusy: phoneBusyObj(), memoirCount: memoirCreators.size });
       broadcast({ type: 'player_joined', player: pub(me), online: players.size,
         peak: peak.count, peakAt: peak.at }, id);
       return;
@@ -1026,6 +1054,14 @@ wss.on('connection', ws => {
       broadcast({ type: 'phone_state', phones: phoneBusyObj() });
     } else if (m.type === 'phone_leave') {
       releasePhone(me);
+    } else if (m.type === 'memoir_created') {
+      // 创建回忆录计数：身份以连接为准（名字+届别去重），限速防刷
+      const now = Date.now();
+      if (now - me.lastMemoirAt < 2000)
+        return send({ type: 'memoir_count', memoirCount: memoirCreators.size });
+      me.lastMemoirAt = now;
+      await noteMemoirCreated(me.name + '|' + me.cohort);
+      broadcast({ type: 'memoir_count', memoirCount: memoirCreators.size });
     }
   });
   ws.on('close', () => {
@@ -1041,7 +1077,7 @@ wss.on('connection', ws => {
 
 initStore().then(async () => {
   const n = await loadNotes();
-  await loadCheckins(); await loadAnnounce(); await loadPeak();
+  await loadCheckins(); await loadAnnounce(); await loadPeak(); await loadMemoirCreators();
   return n;
 }).then(n => {
   notesCache = n;
