@@ -486,11 +486,16 @@ function releasePhone(p, silent) {
    位置：服务端不向对方下发位置（小地图/画面都看不到），只有同场景
    靠近到340px内才下发（画面320px内才现身）；找的人碰到躲的人
    （同场景≤75px）即抓到，被抓的变成帮手（helper）一起找；
-   全部抓到找的人赢，时间到还有人没被抓躲的人赢。 */
+   全部抓到找的人赢，时间到还有人没被抓躲的人赢。
+   小雷达：寻找阶段每10秒只给找人方（找的人+帮手）发一次躲的人
+   大概位置（240px网格取整、室内按门口位置、不带名字），小地图上
+   闪一下就消失；躲的人和旁观者收不到。 */
 const HIDE_JOIN_R = 300, HIDE_REVEAL_R = 340, HIDE_CATCH_R = 75, HIDE_CAP = 12;
 const HIDE_HIDE_MS = 30000;
+const HIDE_RADAR_MS = 10000, HIDE_RADAR_GRID = 240; // 雷达间隔/粗略网格
 let hideGame = null; // {phase,hostId,seekerId,endsAt,seekMs,players:Map id->{id,name,cohort,role,caughtBy},result,timers:[]}
 const hideSeekSide = r => r === 'seeker' || r === 'helper';
+function maxSpeedFor(p) { return p.author ? AUTHOR_MAX_SPEED : MAX_SPEED; }
 function hidePub() {
   if (!hideGame) return null;
   return { phase: hideGame.phase, hostId: hideGame.hostId, seekerId: hideGame.seekerId,
@@ -582,6 +587,28 @@ function hideRevealTo(p) { // 移动后把靠近的对方位置补发给自己�
     .map(o => ({ id: o.id, x: Math.round(o.x), y: Math.round(o.y), dir: o.dir,
       moving: o.moving, scene: o.scene || 'outdoor', pose: o.pose || null, seat: o.seat || null }));
   if (list.length) p.ws.send(JSON.stringify({ type: 'positions', players: list }));
+}
+function hideRadarPing(g) { // 雷达扫描：只发给找人方，坐标粗略取整
+  if (hideGame !== g || g.phase !== 'seeking') return;
+  const blips = [...g.players.values()].filter(r => r.role === 'hider')
+    .map(r => players.get(r.id)).filter(Boolean).map(p => {
+      const x = p.scene === 'outdoor' ? p.x : (p.returnX || p.x);
+      const y = p.scene === 'outdoor' ? p.y : (p.returnY || p.y);
+      return { x: Math.floor(x / HIDE_RADAR_GRID) * HIDE_RADAR_GRID + HIDE_RADAR_GRID / 2,
+               y: Math.floor(y / HIDE_RADAR_GRID) * HIDE_RADAR_GRID + HIDE_RADAR_GRID / 2 };
+    });
+  const msg = JSON.stringify({ type: 'hide_radar', at: Date.now(), blips });
+  for (const r of g.players.values()) {
+    if (!hideSeekSide(r.role)) continue;
+    const p = players.get(r.id);
+    if (p && p.ws.readyState === 1) { try { p.ws.send(msg); } catch (e) {} }
+  }
+}
+function hideRadarLoop(g) { // 寻找开始先扫一次，之后每10秒扫一次（清局时随 timers 一起清）
+  hideRadarPing(g);
+  g.timers.push(setTimeout(() => {
+    if (hideGame === g && g.phase === 'seeking') hideRadarLoop(g);
+  }, HIDE_RADAR_MS));
 }
 
 /* ---------- 深州真实天气（Open-Meteo 免费无 key，服务端代理缓存+广播，全员一致） ----------
@@ -899,7 +926,7 @@ wss.on('connection', ws => {
         // 室内移动：坐/躺时不接受位置上报（动摇杆由客户端先发 seat_leave 站起）
         if (me.seat) return send({ type: 'correction', x: Math.round(me.x), y: Math.round(me.y) });
         const nowI = Date.now(), dtI = Math.max((nowI - me.lastPosAt) / 1000, .05);
-        if (Math.hypot(x - me.x, y - me.y) > (me.author ? AUTHOR_MAX_SPEED : MAX_SPEED) * dtI + 40 ||
+        if (Math.hypot(x - me.x, y - me.y) > maxSpeedFor(me) * dtI + 40 ||
             M.interiorHits(me.scene, x, y, 14)) {
           return send({ type: 'correction', x: Math.round(me.x), y: Math.round(me.y) });
         }
@@ -928,7 +955,7 @@ wss.on('connection', ws => {
       }
       const now = Date.now(), dt = Math.max((now - me.lastPosAt) / 1000, .05);
       const dist = Math.hypot(x - me.x, y - me.y);
-      if (dist > (me.author ? AUTHOR_MAX_SPEED : MAX_SPEED) * dt + 40) { // 瞬移/加速：拉回（作者解锁后放宽）
+      if (dist > maxSpeedFor(me) * dt + 40) { // 瞬移/加速：拉回（作者解锁后放宽）
         return send({ type: 'correction', x: Math.round(me.x), y: Math.round(me.y) });
       }
       if (M.hits(x, y, 14)) return send({ type: 'correction', x: Math.round(me.x), y: Math.round(me.y) });
@@ -1243,7 +1270,9 @@ wss.on('connection', ws => {
         g.timers.push(setTimeout(() => {
           if (hideGame !== g || g.phase !== 'hiding') return;
           g.phase = 'seeking'; g.endsAt = Date.now() + g.seekMs;
-          hideBroadcast('👀 躲好了吗？开始找啦！寻找时间 ' + Math.round(g.seekMs / 1000) + ' 秒');
+          hideBroadcast('👀 躲好了吗？开始找啦！寻找时间 ' + Math.round(g.seekMs / 1000) +
+            ' 秒（小地图雷达每10秒扫一次躲的人大概位置）');
+          hideRadarLoop(g);
           g.timers.push(setTimeout(() => {
             if (hideGame === g && g.phase === 'seeking') hideEnd('hiders');
           }, g.seekMs));

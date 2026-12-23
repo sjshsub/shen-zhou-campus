@@ -329,7 +329,9 @@ export class CampusRoom {
   /* ---------- 躲猫猫小游戏（服务端权威，同主版本协议） ----------
      一人发起当找的人，靠近发起人加入当躲的人；躲藏30秒找的人冻结，
      寻找时间 90+45×躲的人数（上限300秒）；进行中双方位置互不下发，
-     同场景靠近340px才下发；碰到（≤75px）抓到，被抓变帮手一起找。 */
+     同场景靠近340px才下发；碰到（≤75px）抓到，被抓变帮手一起找。
+     小雷达：寻找阶段每10秒只给找人方发一次躲的人大概位置
+     （240px网格取整、室内按门口位置、不带名字），小地图闪一下消失。 */
   hidePub() {
     const g = this.hideGame; if (!g) return null;
     return { phase: g.phase, hostId: g.hostId, seekerId: g.seekerId,
@@ -341,6 +343,7 @@ export class CampusRoom {
     this.broadcast({ type: 'hide_state', hide: this.hidePub(),
       event: event || null, serverNow: Date.now() });
   }
+  maxSpeedFor(p) { return p.author ? AUTHOR_MAX_SPEED : 325; }
   hideClearTimers() {
     if (this.hideGame) { this.hideGame.timers.forEach(t => clearTimeout(t));
       this.hideGame.timers = []; }
@@ -429,6 +432,29 @@ export class CampusRoom {
       .map(o => ({ id: o.id, x: Math.round(o.x), y: Math.round(o.y), dir: o.dir,
         moving: o.moving, scene: o.scene || 'outdoor', pose: o.pose || null, seat: o.seat || null }));
     if (list.length) { try { ws.send(JSON.stringify({ type: 'positions', players: list })); } catch (e) {} }
+  }
+  hideRadarPing(g) { // 雷达扫描：只发给找人方，坐标粗略取整
+    if (this.hideGame !== g || g.phase !== 'seeking') return;
+    const GRID = 240;
+    const blips = [...g.players.values()].filter(r => r.role === 'hider')
+      .map(r => this.playerById(r.id)).filter(Boolean).map(p => {
+        const x = p.scene === 'outdoor' ? p.x : (p.returnX || p.x);
+        const y = p.scene === 'outdoor' ? p.y : (p.returnY || p.y);
+        return { x: Math.floor(x / GRID) * GRID + GRID / 2,
+                 y: Math.floor(y / GRID) * GRID + GRID / 2 };
+      });
+    const msg = JSON.stringify({ type: 'hide_radar', at: Date.now(), blips });
+    const seekSide = r => r === 'seeker' || r === 'helper';
+    for (const [ws, p] of this.players) {
+      const r = g.players.get(p.id);
+      if (r && seekSide(r.role)) { try { ws.send(msg); } catch (e) {} }
+    }
+  }
+  hideRadarLoop(g) { // 寻找开始先扫一次，之后每10秒扫一次（清局时随 timers 一起清）
+    this.hideRadarPing(g);
+    g.timers.push(setTimeout(() => {
+      if (this.hideGame === g && g.phase === 'seeking') this.hideRadarLoop(g);
+    }, 10000));
   }
   broadcastPositions(mover, exceptWs) { // 位置广播按躲猫猫可见性逐人过滤
     const s = JSON.stringify({ type: 'positions', players: [{ id: mover.id,
@@ -719,7 +745,7 @@ export class CampusRoom {
         if (me.scene !== 'outdoor') {
           if (me.seat) return send({ type: 'correction', x: Math.round(me.x), y: Math.round(me.y) });
           const nowI = Date.now(), dtI = Math.max((nowI - me.lastPosAt) / 1000, .05);
-          if (Math.hypot(x - me.x, y - me.y) > (me.author ? AUTHOR_MAX_SPEED : 325) * dtI + 40 ||
+          if (Math.hypot(x - me.x, y - me.y) > this.maxSpeedFor(me) * dtI + 40 ||
               interiorHits(me.scene, x, y, 14)) {
             return send({ type: 'correction', x: Math.round(me.x), y: Math.round(me.y) });
           }
@@ -745,7 +771,7 @@ export class CampusRoom {
           }
         }
         const now = Date.now(), dt = Math.max((now - me.lastPosAt) / 1000, .05);
-        if (Math.hypot(x - me.x, y - me.y) > (me.author ? AUTHOR_MAX_SPEED : 325) * dt + 40 || fenceHits(x, y, 14) ||
+        if (Math.hypot(x - me.x, y - me.y) > this.maxSpeedFor(me) * dt + 40 || fenceHits(x, y, 14) ||
             x < 70 || x > WORLD.w - 70 || y < 70 || y > WORLD.h - 38) {
           return send({ type: 'correction', x: Math.round(me.x), y: Math.round(me.y) });
         }
@@ -1039,7 +1065,9 @@ export class CampusRoom {
           g.timers.push(setTimeout(() => {
             if (this.hideGame !== g || g.phase !== 'hiding') return;
             g.phase = 'seeking'; g.endsAt = Date.now() + g.seekMs;
-            this.hideBroadcast('👀 躲好了吗？开始找啦！寻找时间 ' + Math.round(g.seekMs / 1000) + ' 秒');
+            this.hideBroadcast('👀 躲好了吗？开始找啦！寻找时间 ' + Math.round(g.seekMs / 1000) +
+              ' 秒（小地图雷达每10秒扫一次躲的人大概位置）');
+            this.hideRadarLoop(g);
             g.timers.push(setTimeout(() => {
               if (this.hideGame === g && g.phase === 'seeking') this.hideEnd('hiders');
             }, g.seekMs));

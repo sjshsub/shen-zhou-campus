@@ -2477,6 +2477,29 @@ function drawMinimap() {
   others.forEach(p => { if (p.scene && p.scene !== 'outdoor') return;
     if (!hideVisible(p)) return; // 躲猫猫进行中对方不在小地图显示
     mm.beginPath(); mm.arc(p.x * sx, p.y * sy, 2.4, 0, 7); mm.fill(); });
+  if (hideState && hideState.phase === 'seeking' && hideSeekSide(myHideRole())) {
+    // 小雷达：每10秒扫一次，躲的人大概位置紫色光点闪约3秒（服务端只发给找人方）
+    const age = Date.now() - hideRadar.at;
+    if (age >= 0 && age < 3000) {
+      const k = age / 3000, alpha = 1 - k;
+      hideRadar.blips.forEach(b => {
+        mm.fillStyle = `rgba(224,64,251,${0.35 * alpha})`;
+        mm.beginPath(); mm.arc(b.x * sx, b.y * sy, 5 + k * 7, 0, 7); mm.fill();
+        mm.strokeStyle = `rgba(255,255,255,${0.9 * alpha})`; mm.lineWidth = 1.4;
+        mm.beginPath(); mm.arc(b.x * sx, b.y * sy, 3.6 + k * 3, 0, 7); mm.stroke();
+        mm.fillStyle = `rgba(224,64,251,${alpha})`;
+        mm.beginPath(); mm.arc(b.x * sx, b.y * sy, 3, 0, 7); mm.fill();
+      });
+    }
+    // 自己脚下雷达波纹，提示雷达开着
+    const pulse = (Date.now() % 2000) / 2000;
+    mm.strokeStyle = `rgba(224,64,251,${0.75 * (1 - pulse)})`; mm.lineWidth = 1.6;
+    mm.beginPath(); mm.arc(me.x * sx, me.y * sy, 5 + pulse * 9, 0, 7); mm.stroke();
+    mm.fillStyle = 'rgba(255,255,255,.92)'; mm.font = 'bold 9px sans-serif';
+    mm.textAlign = 'left'; mm.textBaseline = 'middle';
+    const nextIn = hideRadar.at ? Math.max(0, Math.ceil((hideRadar.at + 10000 - Date.now()) / 1000)) : 0;
+    mm.fillText('📡' + nextIn + 's', 3, 9);
+  }
   if (hideState && hideState.phase === 'lobby') { // 发起人位置标记，方便走过去加入
     const h = hideHostPos();
     if (h && h.scene === 'outdoor') {
@@ -2778,8 +2801,11 @@ window.addEventListener('keydown', e => {
 /* ---------- 躲猫猫小游戏（客户端） ----------
    一人发起当找的人，靠近发起人加入；开始后双方互相看不到位置
    （服务端不下发，小地图也没点），同场景靠近320px才现身；
-   躲藏30秒找的人冻结闭眼，寻找时间按人数算，被抓变帮手。 */
+   躲藏30秒找的人冻结闭眼，寻找时间按人数算，被抓变帮手。
+   寻找阶段找人方小地图有小雷达：每10秒服务端扫一次躲的人大概
+   位置（粗略取整），紫色光点闪约3秒消失。 */
 let hideState = null, hidePanelOpen = false, hideBannerSec = -1, hideUiSuppressed = false;
+let hideRadar = { at: 0, blips: [] }; // 最近一次雷达扫描（仅找人方收到）
 let hideFinishTimer = null;
 const hideSeekSide = r => r === 'seeker' || r === 'helper';
 function myHideRole() {
@@ -2844,6 +2870,8 @@ function applyHideState(hide, event) {
     hideFinishTimer = setTimeout(() => { hidePanelOpen = false; renderHidePanel(); }, 5000);
   }
   if (!hideState) { hidePanelOpen = false; clearTimeout(hideFinishTimer); }
+  if (!hideState || hideState.phase !== 'seeking' || !hideSeekSide(myHideRole()))
+    hideRadar = { at: 0, blips: [] };
   if (hideState && hideState.phase !== 'finished') clearTimeout(hideFinishTimer);
   hideBannerSec = -1;
   syncHidePlayingUI();
@@ -2863,7 +2891,8 @@ function renderHidePanel() {
   let html = '', btns = '';
   if (g.phase === 'lobby') {
     html = `<div>发起人当<b>找的人</b>，其他人当<b>躲的人</b>。开始后躲藏 30 秒（可以进建筑躲），` +
-      `寻找时间按躲的人数算；双方互相看不到位置（小地图也没点），靠近了才现身，` +
+      `寻找时间按躲的人数算；双方互相看不到位置（小地图也没点），靠近了才现身；` +
+      `找的人小地图有小雷达，每10秒扫一次躲的人大概位置（闪一下就没）；` +
       `被碰到就被抓到、变成帮手一起找。</div><div class="hide-roster">${roster}</div>` +
       (mine ? '' : `<div class="hide-tip">走到发起人身边，点「加入躲猫猫」就能参加。</div>`);
     if (isHost) btns = `<button type="button" class="primary" data-hide-act="start">开始躲猫猫（${g.players.length}人）</button>` +
@@ -3231,6 +3260,10 @@ function onMsg(m) {
       applyHideState(m.hide || null, m.event || null); break;
     case 'hide_rejected':
       toast(m.reason || '躲猫猫操作失败'); break;
+    case 'hide_radar': // 雷达扫描结果（服务端只发给找人方，坐标已粗略取整）
+      if (hideState && hideState.phase === 'seeking' && hideSeekSide(myHideRole()))
+        hideRadar = { at: Date.now(), blips: Array.isArray(m.blips) ? m.blips : [] };
+      break;
     case 'correction':
       me.x = m.x; me.y = m.y; break;
     case 'join_rejected': // 作者口令不正确等：退回入口重填，不进游戏
