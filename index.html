@@ -47,6 +47,7 @@
   <div id="topbtns2">
     <button id="btn-online" type="button">👥 在线</button>
     <button id="btn-photo" type="button">📷 拍照</button>
+    <button id="btn-memoir" type="button">📖 回忆录</button>
     <button id="btn-bell" type="button">🔔</button>
     <button id="btn-author-unlock" type="button" class="hidden">🔑 作者解锁</button>
     <button id="btn-announce" type="button" class="hidden">📢 发公告</button>
@@ -136,6 +137,22 @@
       <button id="phone-call" type="button">📞 拨打</button>
       <button id="phone-next" type="button" class="hidden">下一句</button>
       <button id="phone-hangup" type="button">挂断</button>
+    </div>
+  </div>
+  <div id="memoir-panel" class="hidden">
+    <div class="memoir-card">
+      <div class="memoir-head"><span>📖 我的回忆录</span>
+        <button id="memoir-close" type="button">×</button></div>
+      <div id="memoir-quiz" class="hidden"></div>
+      <div id="memoir-viewport" class="hidden">
+        <div id="memoir-track"></div>
+      </div>
+      <div class="memoir-nav hidden" id="memoir-nav">
+        <button id="memoir-prev" type="button">‹ 上一页</button>
+        <span id="memoir-dots"></span>
+        <button id="memoir-next" type="button">下一页 ›</button>
+      </div>
+      <p class="memoir-tip hidden" id="memoir-tip">左右滑动翻页 · 每个人都不一样</p>
     </div>
   </div>
   <div id="photo-modal" class="hidden">
